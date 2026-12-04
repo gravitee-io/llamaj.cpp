@@ -26,7 +26,7 @@
 <dependency>
     <groupId>io.gravitee.llama.cpp</groupId>
     <artifactId>llamaj.cpp</artifactId>
-    <version>2.12.0</version>
+    <version>2.12.1</version>
 </dependency>
 ```
 
