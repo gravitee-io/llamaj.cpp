@@ -47,8 +47,8 @@ import java.util.stream.IntStream;
  *       state with the hidden state at each option marker</li>
  *   <li>{@link LayaDecider} ({@link LayaPrompt}) — one column of the hidden state at each option
  *       marker</li>
- *   <li>{@link ClefDecider} ({@link ClefPrompt}) — clef, vllm-decision2: a joint head over
- *       tokens tagged with a {@link DecisionOrder}</li>
+ *   <li>{@link ClefDecider} ({@link ClefPrompt}) — clef, cloudflare-clef-omni, vllm-decision2: a
+ *       joint head over tokens tagged with a {@link DecisionOrder}</li>
  *   <li>{@link PooledDecider} ({@link TextPrompt}, {@link MediaPrompt}) —
  *       openbmb-minicpm-ocr-jev: one score per class, the pooled output of the sequence</li>
  * </ul>
@@ -169,7 +169,11 @@ public abstract sealed class LlamaDecider
         H2O_LIGHTNING -> LabelDecider.create(arena, model, mtmd, options);
       case KEV -> KevDecider.create(arena, model, options);
       case LAYA -> LayaDecider.create(arena, model, options);
-      case CLEF, VLLM_DECISION2 -> ClefDecider.create(arena, model, options);
+      case CLEF, CLEF_OMNI, VLLM_DECISION2 -> ClefDecider.create(
+        arena,
+        model,
+        options
+      );
       case MINICPM_OCR_JEV -> PooledDecider.create(arena, model, mtmd, options);
       case CUSTOM -> throw new IllegalStateException("CUSTOM is never read");
     };

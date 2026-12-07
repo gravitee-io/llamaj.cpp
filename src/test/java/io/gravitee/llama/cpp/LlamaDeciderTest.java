@@ -330,7 +330,8 @@ class LlamaDeciderTest extends LlamaCppTest {
       "vllm-d3",
       "granite-switch",
       "h2o-lightning",
-      "openbmb-minicpm-ocr-jev"
+      "openbmb-minicpm-ocr-jev",
+      "cloudflare-clef-omni"
     );
     Arrays.stream(DecisionType.values())
       .filter(type -> type != DecisionType.CUSTOM)
@@ -362,6 +363,13 @@ class LlamaDeciderTest extends LlamaCppTest {
       new DecisionOrder[] { Q, N, O, O, N, O, N }
     );
     assertThat(clef.nOptions()).isEqualTo(2);
+    assertThat(clef.spans()).containsExactly(1, 0, 2, 2, 0, 3, 0);
+    assertThat(
+      new ClefPrompt(
+        new int[] { 1, 2, 3, 4 },
+        new DecisionOrder[] { Q, O, O, Q }
+      ).spans()
+    ).containsExactly(1, 2, 2, 3);
     assertThatThrownBy(() ->
       new ClefPrompt(new int[] { 1, 2 }, new DecisionOrder[] { Q, N })
     ).isInstanceOf(IllegalArgumentException.class);
@@ -518,7 +526,7 @@ class LlamaDeciderTest extends LlamaCppTest {
           CUSTOM -> LabelDecider.class;
         case KEV -> KevDecider.class;
         case LAYA -> LayaDecider.class;
-        case CLEF, VLLM_DECISION2 -> ClefDecider.class;
+        case CLEF, CLEF_OMNI, VLLM_DECISION2 -> ClefDecider.class;
         case MINICPM_OCR_JEV -> PooledDecider.class;
       };
       assertThat(decider).isInstanceOf(expected);
@@ -651,7 +659,13 @@ class LlamaDeciderTest extends LlamaCppTest {
     try (
       var decider = LlamaDecider.create(
         arena,
-        decisionModel(Set.of(DecisionType.CLEF, DecisionType.VLLM_DECISION2)),
+        decisionModel(
+          Set.of(
+            DecisionType.CLEF,
+            DecisionType.CLEF_OMNI,
+            DecisionType.VLLM_DECISION2
+          )
+        ),
         LlamaDecider.Options.defaults()
       )
     ) {

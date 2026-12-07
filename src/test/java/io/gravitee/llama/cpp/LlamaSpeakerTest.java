@@ -83,6 +83,31 @@ class LlamaSpeakerTest extends LlamaCppTest {
   }
 
   @Test
+  void a_delivery_validates_its_fields() {
+    assertThatThrownBy(() ->
+      LlamaSpeaker.Delivery.defaults().withSpeed(0f)
+    ).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+      LlamaSpeaker.Delivery.defaults().withLoudness(0f)
+    ).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+      LlamaSpeaker.Delivery.defaults().withCfgScale(0f)
+    ).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+      LlamaSpeaker.Delivery.defaults().withFlowSteps(0)
+    ).isInstanceOf(IllegalArgumentException.class);
+    var delivery = LlamaSpeaker.Delivery.defaults()
+      .withSpeed(1.2f)
+      .withLoudness(-16f)
+      .withCfgScale(1.5f)
+      .withFlowSteps(8)
+      .withReferenceTranscript("hello");
+    assertThat(delivery).isEqualTo(
+      new LlamaSpeaker.Delivery(1.2f, -16f, 1.5f, 8, "hello")
+    );
+  }
+
+  @Test
   void a_request_names_a_voice_or_a_reference_not_both() {
     MtmdMedia reference = new MtmdMedia() {
       @Override

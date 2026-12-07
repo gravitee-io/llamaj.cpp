@@ -15,9 +15,24 @@
  */
 package io.gravitee.llama.cpp;
 
+import static io.gravitee.llama.cpp.LlamaRuntime.LLAMA_PROCESS_TYPE_DECODE;
+import static io.gravitee.llama.cpp.LlamaRuntime.llama_batch_ext_add_token;
+import static io.gravitee.llama.cpp.LlamaRuntime.llama_batch_ext_free;
+import static io.gravitee.llama.cpp.LlamaRuntime.llama_batch_ext_init;
+import static io.gravitee.llama.cpp.LlamaRuntime.llama_batch_ext_set_output_embd;
+import static io.gravitee.llama.cpp.LlamaRuntime.llama_batch_ext_set_pos;
+import static io.gravitee.llama.cpp.LlamaRuntime.llama_process;
+import static io.gravitee.llama.cpp.LlamaRuntime.llama_tokenize;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+
 import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.IntStream;
 
 /**
  * High-level wrapper around {@link LlamaContext} for dense text embeddings.
@@ -51,6 +66,15 @@ import java.util.List;
  * @author GraviteeSource Team
  */
 public final class LlamaEmbedder implements Freeable, AutoCloseable {
+
+  /** The most chunks {@link #embedChunks} pools in one pass. */
+  public static final int MAX_CHUNKS = 64;
+
+  private static final Set<PoolingType> SPAN_POOLINGS = EnumSet.of(
+    PoolingType.MEAN,
+    PoolingType.CLS,
+    PoolingType.LAST
+  );
 
   private final LlamaModel model;
   private final LlamaContext context;
@@ -208,6 +232,167 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
     }
 
     return List.of(results);
+  }
+
+  /**
+   * Contextual chunk embeddings ("late chunking"): the chunks are read as one document in a single
+   * forward pass, so every token attends to the whole document, then each chunk is pooled on its
+   * own. Returns one embedding per chunk that carries the context of the others, unlike
+   * {@link #embedAll}, which reads each text alone.
+   * <p>
+   * The model's special tokens wrap the whole document, not each chunk, and belong to no chunk.
+   * Needs {@link PoolingType#MEAN} (the usual choice), {@link PoolingType#CLS} or
+   * {@link PoolingType#LAST}: CLS and LAST pool the first and the last token of each chunk. The
+   * document must fit in one ubatch, and the pool span staging API must be present
+   * ({@link LlamaExt#poolSpansAvailable()}).
+   *
+   * @param chunks The consecutive pieces of one document, at most {@link #MAX_CHUNKS}
+   * @return One embedding per chunk, in the same order
+   * @throws IllegalArgumentException if a chunk has no token or there are too many chunks
+   * @throws LlamaException if the pooling type has no spans or the document does not fit
+   */
+  public List<float[]> embedChunks(List<String> chunks) {
+    checkNotFreed();
+    if (chunks.isEmpty()) {
+      return List.of();
+    }
+    if (chunks.size() > MAX_CHUNKS) {
+      throw new IllegalArgumentException(
+        "%d chunks, at most %d are pooled in one pass".formatted(
+          chunks.size(),
+          MAX_CHUNKS
+        )
+      );
+    }
+    if (!SPAN_POOLINGS.contains(poolingType)) {
+      throw new LlamaException(
+        "chunk embeddings need MEAN, CLS or LAST pooling, not %s".formatted(
+          poolingType
+        )
+      );
+    }
+    if (!LlamaExt.poolSpansAvailable()) {
+      throw new LlamaException(
+        "chunk embeddings need the pool span staging API:%n%s".formatted(
+          LlamaExt.poolSpansResolutionReport()
+        )
+      );
+    }
+
+    var ids = new ArrayList<Integer>();
+    var spans = new ArrayList<Integer>();
+    if (LlamaRuntime.llama_vocab_get_add_bos(vocab.segment)) {
+      ids.add(LlamaRuntime.llama_vocab_bos(vocab.segment));
+      spans.add(0);
+    }
+    try (Arena local = Arena.ofConfined()) {
+      for (int c = 0; c < chunks.size(); c++) {
+        int[] tokens = tokenize(local, chunks.get(c));
+        if (tokens.length == 0) {
+          throw new IllegalArgumentException(
+            "chunk %d has no token".formatted(c)
+          );
+        }
+        for (int token : tokens) {
+          ids.add(token);
+          spans.add(c + 1);
+        }
+      }
+    }
+    if (LlamaRuntime.llama_vocab_get_add_eos(vocab.segment)) {
+      ids.add(LlamaRuntime.llama_vocab_eos(vocab.segment));
+      spans.add(0);
+    }
+    if (LlamaRuntime.llama_vocab_get_add_sep(vocab.segment)) {
+      ids.add(LlamaRuntime.llama_vocab_sep(vocab.segment));
+      spans.add(0);
+    }
+    int limit = Math.min(context.nBatch(), context.nUBatch());
+    if (ids.size() > limit) {
+      throw new LlamaException(
+        "the document has %d tokens, a chunked pass reads at most %d (nBatch and nUBatch)".formatted(
+          ids.size(),
+          limit
+        )
+      );
+    }
+
+    context.clearCache();
+    MemorySegment batch = llama_batch_ext_init(context.segment);
+    if (batch == null || batch.address() == 0) {
+      throw new LlamaException("llama_batch_ext_init failed");
+    }
+    try (Arena local = Arena.ofConfined()) {
+      var pos = local.allocate(JAVA_INT);
+      for (int k = 0; k < ids.size(); k++) {
+        int idx = llama_batch_ext_add_token(batch, 0, ids.get(k));
+        if (idx < 0) {
+          throw new LlamaException(
+            "llama_batch_ext_add_token failed: %d".formatted(idx)
+          );
+        }
+        pos.set(JAVA_INT, 0, k);
+        int span = spans.get(k);
+        if (
+          !llama_batch_ext_set_pos(batch, idx, pos) ||
+          !llama_batch_ext_set_output_embd(batch, idx, true) ||
+          (span != 0 && !LlamaExt.setPoolSpan(batch, idx, span))
+        ) {
+          throw new LlamaException(
+            "failed to fill the chunk batch at %d".formatted(k)
+          );
+        }
+      }
+      int ret = llama_process(
+        context.segment,
+        LLAMA_PROCESS_TYPE_DECODE,
+        batch
+      );
+      if (ret != 0) {
+        throw new LlamaException(
+          "llama_process returned non-zero status: %d".formatted(ret)
+        );
+      }
+    } finally {
+      llama_batch_ext_free(batch);
+    }
+
+    int nEmbd = model.nEmbdOut();
+    return IntStream.rangeClosed(1, chunks.size())
+      .mapToObj(span -> {
+        float[] emb = LlamaExt.getEmbeddingsPoolSpan(context, span, nEmbd);
+        if (emb == null) {
+          throw new LlamaException(
+            "no pooled embedding for chunk %d".formatted(span - 1)
+          );
+        }
+        return emb;
+      })
+      .toList();
+  }
+
+  private int[] tokenize(Arena local, String text) {
+    var segment = local.allocateFrom(text);
+    int len = (int) segment.byteSize() - 1;
+    int n = -llama_tokenize(
+      vocab.segment,
+      segment,
+      len,
+      MemorySegment.NULL,
+      0,
+      false,
+      true
+    );
+    if (n <= 0) {
+      return new int[0];
+    }
+    var tokens = local.allocate(JAVA_INT, n);
+    if (
+      llama_tokenize(vocab.segment, segment, len, tokens, n, false, true) < 0
+    ) {
+      throw new LlamaException("failed to tokenize a chunk");
+    }
+    return tokens.toArray(JAVA_INT);
   }
 
   /** Output embedding dimension for this model. */

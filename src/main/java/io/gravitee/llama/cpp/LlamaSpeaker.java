@@ -55,6 +55,7 @@ import java.util.stream.IntStream;
 public final class LlamaSpeaker implements Freeable, AutoCloseable {
 
   private static final int OUTTYPE_PCM = 0;
+  private static final int SET_INPUT_INVALID = 2;
 
   /**
    * Configuration. Any {@code null} field takes a default.
@@ -187,12 +188,103 @@ public final class LlamaSpeaker implements Freeable, AutoCloseable {
     }
   }
 
+  /**
+   * How to deliver a request, for models that support it. A {@code null} field keeps the model's
+   * own behaviour; a model that does not support a field set here rejects the request.
+   *
+   * @param speed               Speaking speed relative to a typical pace, {@code > 0}
+   * @param loudness            Target loudness in LUFS, {@code < 0}
+   * @param cfgScale            Classifier-free guidance scale of the audio codes, {@code > 0},
+   *                            {@code 1.0} = no guidance
+   * @param flowSteps           Steps of the flow-matching solver, {@code > 0}; fewer is faster,
+   *                            with less accurate audio
+   * @param referenceTranscript The transcript of the request's speaker reference, for models that
+   *                            use it to clone the voice more closely
+   */
+  public record Delivery(
+    Float speed,
+    Float loudness,
+    Float cfgScale,
+    Integer flowSteps,
+    String referenceTranscript
+  ) {
+    public Delivery {
+      if (speed != null && !(speed > 0)) {
+        throw new IllegalArgumentException("speed must be > 0");
+      }
+      if (loudness != null && !(loudness < 0)) {
+        throw new IllegalArgumentException("loudness must be < 0 LUFS");
+      }
+      if (cfgScale != null && !(cfgScale > 0)) {
+        throw new IllegalArgumentException("cfgScale must be > 0");
+      }
+      if (flowSteps != null && flowSteps <= 0) {
+        throw new IllegalArgumentException("flowSteps must be > 0");
+      }
+    }
+
+    public static Delivery defaults() {
+      return new Delivery(null, null, null, null, null);
+    }
+
+    public Delivery withSpeed(float speed) {
+      return new Delivery(
+        speed,
+        loudness,
+        cfgScale,
+        flowSteps,
+        referenceTranscript
+      );
+    }
+
+    public Delivery withLoudness(float loudness) {
+      return new Delivery(
+        speed,
+        loudness,
+        cfgScale,
+        flowSteps,
+        referenceTranscript
+      );
+    }
+
+    public Delivery withCfgScale(float cfgScale) {
+      return new Delivery(
+        speed,
+        loudness,
+        cfgScale,
+        flowSteps,
+        referenceTranscript
+      );
+    }
+
+    public Delivery withFlowSteps(int flowSteps) {
+      return new Delivery(
+        speed,
+        loudness,
+        cfgScale,
+        flowSteps,
+        referenceTranscript
+      );
+    }
+
+    public Delivery withReferenceTranscript(String referenceTranscript) {
+      return new Delivery(
+        speed,
+        loudness,
+        cfgScale,
+        flowSteps,
+        referenceTranscript
+      );
+    }
+  }
+
   private final MtmdContext mtmd;
   private final LlamaContext context;
   private final LlamaSampler sampler;
   private final Options options;
   private final int nBatch;
   private final int sampleRate;
+  private final int channels;
   private final List<String> voices;
   private MemorySegment gen;
 
@@ -216,6 +308,10 @@ public final class LlamaSpeaker implements Freeable, AutoCloseable {
       this.sampleRate = LlamaRuntime.mtmd_gen_audio_info_field(
         info,
         "sample_rate"
+      );
+      this.channels = Math.max(
+        1,
+        LlamaRuntime.mtmd_gen_audio_info_field(info, "n_channels")
       );
       int nVoices = LlamaRuntime.mtmd_gen_audio_info_field(info, "n_voices");
       this.voices = IntStream.range(0, nVoices)
@@ -247,7 +343,9 @@ public final class LlamaSpeaker implements Freeable, AutoCloseable {
         mtmd.segment
       );
       if (gen == null || gen.address() == 0) {
-        throw new LlamaException("mtmd_helper_gen_audio_init failed");
+        throw new LlamaException(
+          "mtmd_helper_gen_audio_init failed: the context cannot run the speech pipeline of this model, try a larger nCtx or nBatch"
+        );
       }
     } catch (RuntimeException e) {
       context.free();
@@ -279,6 +377,15 @@ public final class LlamaSpeaker implements Freeable, AutoCloseable {
     return sampleRate;
   }
 
+  /**
+   * The model's own frame limit, for a request that wants it as its
+   * {@link Request#withMaxFrames(int) maxFrames}; {@code 0} if the model stops by itself.
+   */
+  public int modelMaxFrames() {
+    checkNotFreed();
+    return Math.max(0, LlamaRuntime.mtmd_helper_gen_audio_max_frames(gen));
+  }
+
   /** The predefined voices of the model; empty if it has none. */
   public List<String> voices() {
     checkNotFreed();
@@ -292,7 +399,19 @@ public final class LlamaSpeaker implements Freeable, AutoCloseable {
    * @return The speech
    */
   public Speech speak(Request request) {
-    return speak(request, null);
+    return speak(request, Delivery.defaults(), null);
+  }
+
+  /**
+   * Speaks the text of a request with a delivery.
+   *
+   * @param request  What to say
+   * @param delivery How to say it
+   * @return The speech
+   * @throws LlamaException if the model does not support the delivery
+   */
+  public Speech speak(Request request, Delivery delivery) {
+    return speak(request, delivery, null);
   }
 
   /**
@@ -303,7 +422,34 @@ public final class LlamaSpeaker implements Freeable, AutoCloseable {
    * @return The whole speech
    */
   public Speech speak(Request request, Consumer<float[]> onAudio) {
+    return speak(request, Delivery.defaults(), onAudio);
+  }
+
+  /**
+   * Speaks the text of a request with a delivery, handing the audio to {@code onAudio} as it is
+   * produced.
+   *
+   * @param request  What to say
+   * @param delivery How to say it
+   * @param onAudio  Receives each new chunk of PCM samples, or {@code null} for no streaming
+   * @return The whole speech
+   * @throws LlamaException if the model does not support the delivery
+   */
+  public Speech speak(
+    Request request,
+    Delivery delivery,
+    Consumer<float[]> onAudio
+  ) {
     checkNotFreed();
+    Objects.requireNonNull(delivery, "delivery");
+    if (
+      delivery.referenceTranscript() != null &&
+      request.speakerReference() == null
+    ) {
+      throw new IllegalArgumentException(
+        "a reference transcript needs a speaker reference"
+      );
+    }
     boolean stream = onAudio != null;
     int maxFrames = request.maxFrames() != null ? request.maxFrames() : 512;
     LlamaRuntime.mtmd_helper_gen_audio_reset(gen);
@@ -337,6 +483,26 @@ public final class LlamaSpeaker implements Freeable, AutoCloseable {
       set(inp, "prompt", MemorySegment.class, prompt);
       set(inp, "prompt_len", long.class, prompt.byteSize() - 1);
       set(inp, "speaker_ref", MemorySegment.class, speakerRef);
+      if (delivery.referenceTranscript() != null) {
+        set(
+          inp,
+          "speaker_ref_text",
+          MemorySegment.class,
+          local.allocateFrom(delivery.referenceTranscript())
+        );
+      }
+      if (delivery.speed() != null) {
+        set(inp, "speed", float.class, delivery.speed());
+      }
+      if (delivery.loudness() != null) {
+        set(inp, "loudness", float.class, delivery.loudness());
+      }
+      if (delivery.cfgScale() != null) {
+        set(inp, "cfg_scale", float.class, delivery.cfgScale());
+      }
+      if (delivery.flowSteps() != null) {
+        set(inp, "flow_steps", int.class, delivery.flowSteps());
+      }
       if (request.language() != null) {
         set(
           inp,
@@ -355,7 +521,15 @@ public final class LlamaSpeaker implements Freeable, AutoCloseable {
       if (options.seed() != null) set(inp, "seed", int.class, options.seed());
       set(inp, "out_type", int.class, OUTTYPE_PCM);
 
-      if (LlamaRuntime.mtmd_helper_gen_audio_set_input(gen, inp) != 0) {
+      int status = LlamaRuntime.mtmd_helper_gen_audio_set_input(gen, inp);
+      if (status == SET_INPUT_INVALID) {
+        throw new LlamaException(
+          "the speech model does not support this delivery: %s".formatted(
+            delivery
+          )
+        );
+      }
+      if (status != 0) {
         throw new LlamaException("mtmd_helper_gen_audio_set_input failed");
       }
       int remaining;
@@ -433,11 +607,28 @@ public final class LlamaSpeaker implements Freeable, AutoCloseable {
     if (bytes <= 0) {
       return;
     }
-    float[] pcm = data.get(ADDRESS, 0).reinterpret(bytes).toArray(JAVA_FLOAT);
+    float[] pcm = downmix(
+      data.get(ADDRESS, 0).reinterpret(bytes).toArray(JAVA_FLOAT)
+    );
     chunks.add(pcm);
     if (sink != null) {
       sink.accept(pcm);
     }
+  }
+
+  private float[] downmix(float[] interleaved) {
+    if (channels == 1) {
+      return interleaved;
+    }
+    float[] mono = new float[interleaved.length / channels];
+    for (int i = 0; i < mono.length; i++) {
+      float sum = 0f;
+      for (int c = 0; c < channels; c++) {
+        sum += interleaved[i * channels + c];
+      }
+      mono[i] = sum / channels;
+    }
+    return mono;
   }
 
   private static float[] concat(List<float[]> chunks) {

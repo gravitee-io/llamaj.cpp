@@ -53,6 +53,21 @@ public record ClefPrompt(int[] tokens, DecisionOrder[] order) implements
     return countOptionSpans(order);
   }
 
+  int[] spans() {
+    int[] spans = new int[order.length];
+    int span = 0;
+    for (int k = 0; k < order.length; k++) {
+      if (order[k] == DecisionOrder.NONE) {
+        continue;
+      }
+      if (k == 0 || order[k - 1] != order[k]) {
+        span++;
+      }
+      spans[k] = span;
+    }
+    return spans;
+  }
+
   /** Option spans start where an OPTION entry does not follow another. */
   private static int countOptionSpans(DecisionOrder[] order) {
     return (int) IntStream.range(0, order.length)

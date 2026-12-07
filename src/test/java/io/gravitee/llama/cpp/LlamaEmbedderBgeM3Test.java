@@ -19,9 +19,12 @@ import static io.gravitee.llama.cpp.LlamaCppTest.BGE_M3_MODEL_PATH;
 import static io.gravitee.llama.cpp.LlamaCppTest.BGE_M3_MODEL_TO_DOWNLOAD;
 import static io.gravitee.llama.cpp.LlamaCppTest.getModelPath;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.gravitee.llama.cpp.nativelib.LlamaLibLoader;
 import java.lang.foreign.Arena;
+import java.util.Collections;
+import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.MethodOrderer;
@@ -190,5 +193,45 @@ class LlamaEmbedderBgeM3Test extends LlamaCppTest {
         )
         .isGreaterThan(0.999);
     }
+  }
+
+  @Test
+  @Order(7)
+  void embedChunks_pools_each_chunk_in_the_context_of_the_document() {
+    try (
+      var mean = new LlamaEmbedder(
+        arena,
+        model,
+        LlamaEmbedder.Options.defaults().withPooling(PoolingType.MEAN)
+      )
+    ) {
+      var chunks = List.of(
+        "Paris is the capital of France.",
+        "It is known for the Eiffel Tower."
+      );
+      var contextual = mean.embedChunks(chunks);
+      assertThat(contextual).hasSize(2);
+      assertThat(contextual).allSatisfy(emb ->
+        assertThat(emb).hasSize(mean.nEmbdOut())
+      );
+
+      float[] alone = mean.embedChunks(List.of(chunks.get(1))).getFirst();
+      assertThat(
+        cosine(l2normalize(contextual.get(1).clone()), l2normalize(alone))
+      ).isBetween(0.5, 0.9999);
+    }
+  }
+
+  @Test
+  @Order(8)
+  void embedChunks_rejects_empty_chunks_and_too_many_chunks() {
+    assertThatThrownBy(() ->
+      embedder.embedChunks(List.of("text", ""))
+    ).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+      embedder.embedChunks(
+        Collections.nCopies(LlamaEmbedder.MAX_CHUNKS + 1, "text")
+      )
+    ).isInstanceOf(IllegalArgumentException.class);
   }
 }

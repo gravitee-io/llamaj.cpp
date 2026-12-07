@@ -107,7 +107,10 @@ public final class DFlashDraft {
     if (blockSize < 2) {
       throw new LlamaException("invalid DFlash block size: " + blockSize);
     }
-    int selectorTopK = intMeta(arena, dflashModel, "dflash.selector_top_k", 0);
+    int nativeTopK = LlamaExt.dflashSelectorTopK(dflashModel);
+    int selectorTopK = nativeTopK > 0
+      ? nativeTopK
+      : intMeta(arena, dflashModel, "dflash.selector_top_k", 0);
     int lilicorrTopK = intMeta(
       arena,
       dflashModel,
@@ -119,19 +122,21 @@ public final class DFlashDraft {
       arena,
       "dflash.has_confidence_head"
     );
-    if (selectorTopK > 0) {
-      this.kind = Kind.DFLASH2;
-      this.candidates = selectorTopK;
-    } else if (lilicorrTopK > 0) {
-      this.kind = Kind.LILICORR;
-      this.candidates = lilicorrTopK;
-    } else if (anchor != null || confidence != null) {
-      this.kind = Kind.DSPARK;
-      this.candidates = 0;
-    } else {
-      this.kind = Kind.DFLASH;
-      this.candidates = 0;
-    }
+    Kind loaded = switch (LlamaExt.dflashVariant(dflashModel)) {
+      case 0 -> Kind.DFLASH;
+      case 1 -> selectorTopK > 0 ? Kind.DFLASH2 : null;
+      case 2 -> Kind.DSPARK;
+      case 3 -> lilicorrTopK > 0 ? Kind.LILICORR : null;
+      default -> null;
+    };
+    this.kind = loaded != null
+      ? loaded
+      : kindFromMetadata(selectorTopK, lilicorrTopK, anchor, confidence);
+    this.candidates = switch (kind) {
+      case DFLASH2 -> selectorTopK;
+      case LILICORR -> lilicorrTopK;
+      case DFLASH, DSPARK -> 0;
+    };
     this.sampleFromAnchor = kind == Kind.DSPARK && !"false".equals(anchor);
     this.confidenceHead = kind == Kind.DSPARK && "true".equals(confidence);
     if (
@@ -166,6 +171,24 @@ public final class DFlashDraft {
 
   public LlamaContext context() {
     return dft;
+  }
+
+  private static Kind kindFromMetadata(
+    int selectorTopK,
+    int lilicorrTopK,
+    String anchor,
+    String confidence
+  ) {
+    if (selectorTopK > 0) {
+      return Kind.DFLASH2;
+    }
+    if (lilicorrTopK > 0) {
+      return Kind.LILICORR;
+    }
+    if (anchor != null || confidence != null) {
+      return Kind.DSPARK;
+    }
+    return Kind.DFLASH;
   }
 
   public Kind kind() {

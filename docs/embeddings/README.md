@@ -6,7 +6,7 @@
 `LlamaEmbedder` produces a dense embedding vector (`float[]`) for a piece of text, suitable for semantic search, clustering, RAG retrieval and cosine-similarity comparisons. It wraps a `LlamaContext` created in embedding mode and reduces the API to `String -> float[]`. Pooling and attention are auto-detected from the GGUF architecture, so `Options.defaults()` works for most embedding models (BERT-family encoders as well as decoder embedding models like Qwen3-Embedding). Vectors are returned **un-normalised** — L2-normalise them yourself before computing cosine similarity.
 
 ## Key types
-- `LlamaEmbedder` — high-level wrapper; `embed(String)` for one text, `embedAll(List<String>)` to batch many through a single decode. Implements `Freeable`/`AutoCloseable`.
+- `LlamaEmbedder` — high-level wrapper; `embed(String)` for one text, `embedAll(List<String>)` to batch many through a single decode, `embedChunks(List<String>)` for contextual chunk embeddings of one document. Implements `Freeable`/`AutoCloseable`.
 - `LlamaEmbedder.Options` — record of `nCtx`, `nBatch`, `nSeqMax`, `pooling`, `attention`; any `null` field is auto-detected. Use `Options.defaults()` plus `withX(...)` overrides.
 - `PoolingType` — how token states are pooled into one vector: `CLS`, `MEAN`, `LAST`, `RANK`, `NONE`, `UNSPECIFIED`.
 - `AttentionType` — `CAUSAL` (decoders) or `NON_CAUSAL` (encoders); `UNSPECIFIED` for auto.
@@ -68,6 +68,25 @@ public class EmbeddingExample {
     }
 }
 ```
+
+### Contextual chunk embeddings (late chunking)
+`embedAll` reads every text alone, so a chunk such as *"It is known for the Eiffel Tower."* loses
+what *"It"* refers to. `embedChunks` reads the chunks as **one document** in a single forward pass
+(every token attends to the whole document) and then pools each chunk on its own, so each chunk
+embedding carries the context of the others:
+
+```java
+var embedder = new LlamaEmbedder(arena, model,
+    LlamaEmbedder.Options.defaults().withPooling(PoolingType.MEAN));
+List<float[]> chunks = embedder.embedChunks(List.of(
+    "Paris is the capital of France.",
+    "It is known for the Eiffel Tower."));   // one vector per chunk, same order
+```
+
+- Use `MEAN` pooling (the usual choice for late chunking); `CLS` and `LAST` are accepted and pool the first and the last token of each chunk.
+- The model's special tokens (BOS/CLS, EOS/SEP) wrap the whole document and belong to no chunk.
+- At most `LlamaEmbedder.MAX_CHUNKS` (64) chunks, and the whole document must fit in one ubatch (`min(nBatch, nUBatch)` tokens); an empty chunk is rejected.
+- Needs the pool span staging API of llama.cpp (`LlamaExt.poolSpansAvailable()`).
 
 ## Options
 `LlamaEmbedder.Options` — every field is nullable; `null` means auto-detect / use llama.cpp's default.

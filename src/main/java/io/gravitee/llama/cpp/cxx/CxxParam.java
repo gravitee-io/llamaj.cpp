@@ -39,14 +39,22 @@ public enum CxxParam {
   CONST_MODEL("PK11llama_model", ADDRESS),
   /** {@code llama_batch_ext*} */
   BATCH_EXT("P15llama_batch_ext", ADDRESS),
-  /** {@code enum llama_decision_order} (unscoped enum, passed as int) */
-  DECISION_ORDER("20llama_decision_order", JAVA_INT),
+  /**
+   * {@code enum llama_decision_order}, renamed {@code enum llama_pool_span_type} in llama.cpp
+   * v1.1.1 with the same values: mangles as {@link #POOL_SPAN_TYPE}.
+   *
+   * @deprecated use {@link #POOL_SPAN_TYPE}
+   */
+  @Deprecated(since = "2.13.0")
+  DECISION_ORDER("20llama_pool_span_type", JAVA_INT),
   /** {@code bool} */
   BOOL("b", JAVA_BOOLEAN),
   /** {@code int32_t} */
   INT32("i", JAVA_INT),
   /** {@code uint32_t} */
-  UINT32("j", JAVA_INT);
+  UINT32("j", JAVA_INT),
+  /** {@code enum llama_pool_span_type} (unscoped enum, passed as int) */
+  POOL_SPAN_TYPE("20llama_pool_span_type", JAVA_INT);
 
   private final String mangle;
   private final MemoryLayout layout;

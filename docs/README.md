@@ -21,7 +21,7 @@ One folder per capability, one page each. Start with **[Getting Started](./getti
 ### Retrieval & multimodal
 | Capability | What it does |
 | --- | --- |
-| [Embeddings](./embeddings/README.md) | Turn text into dense vectors with `LlamaEmbedder` over an embedding-mode context. |
+| [Embeddings](./embeddings/README.md) | Turn text into dense vectors with `LlamaEmbedder` over an embedding-mode context, including contextual chunk embeddings (late chunking). |
 | [Reranking](./reranking/README.md) | Score documents against a query with `LlamaReranker` (BERT cross-encoders and Qwen3-style rerankers). |
 | [Decision Models](./decision-models/README.md) | Detect native decision models and read one raw score per option with `LlamaDecider` (openjev, lev, nimble, kev, laya, clef, pplx-decider, vllm-decision2, vllm-d3, granite-switch, h2o-lightning, openbmb-minicpm-ocr-jev), with image and audio prompts. |
 | [Multimodal (Vision, Video & Audio)](./multimodal/README.md) | Attach images, video and audio to a prompt via `MtmdContext` (mmproj/clip projector). |

@@ -71,6 +71,9 @@ class MtpEagle3SpeculativeTest extends LlamaCppTest {
     assertThat(LlamaExt.eagle3Available())
       .as(LlamaExt.eagle3ResolutionReport())
       .isTrue();
+    assertThat(LlamaExt.poolSpansAvailable())
+      .as(LlamaExt.poolSpansResolutionReport())
+      .isTrue();
     assertThat(LlamaExt.decisionAvailable())
       .as(LlamaExt.decisionResolutionReport())
       .isTrue();

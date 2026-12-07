@@ -117,14 +117,14 @@ var draftCtx = new LlamaContext(arena, draftModel, new LlamaContextParams(arena)
 state.setDFlash(draftCtx, draftModel, SpeculativeConfig.greedy(8));
 ```
 
-`setDFlash` reads the kind of draft from the GGUF (`state.getDFlashDraft().kind()`):
+`setDFlash` takes the kind of draft llama.cpp picked when it loaded the model, from the heads in its tensors (`llama_model_dflash_variant`, `state.getDFlashDraft().kind()`). For a draft loaded by another architecture it falls back to the GGUF keys below:
 
-| Kind | Told apart by | How a block turns into drafts |
+| Kind | Head (fallback key) | How a block turns into drafts |
 | --- | --- | --- |
-| `DFLASH` | none of the keys below | draft `i` is the argmax of block row `i + 1` |
-| `DSPARK` | `dflash.sample_from_anchor` / `dflash.has_confidence_head` | a Markov head chains the rows in the graph; the first draft comes from the anchor row, so a block drafts up to `dflash.block_size` tokens. With a `pMin`, the confidence head stops the block at the first draft predicted below it |
-| `DFLASH2` | `dflash.selector_top_k` | a candidate selector scores the top-k candidates of each row given the previous draft; sampled rounds draw from that distribution |
-| `LILICORR` | `lilicorr.candidate_topk` | a correction head scores the top-k candidates of each row from the last committed token's state; drafts are walked greedily, and sampled rounds verify them as certain tokens |
+| `DFLASH` | none of the others | draft `i` is the argmax of block row `i + 1` |
+| `DSPARK` | Markov head (`dflash.sample_from_anchor` / `dflash.has_confidence_head`) | a Markov head chains the rows in the graph; the first draft comes from the anchor row, so a block drafts up to `dflash.block_size` tokens. With a `pMin`, the confidence head stops the block at the first draft predicted below it |
+| `DFLASH2` | candidate selector (`dflash.selector_top_k`) | a candidate selector scores the top-k candidates of each row given the previous draft; sampled rounds draw from that distribution |
+| `LILICORR` | correction head (`lilicorr.candidate_topk`) | a correction head scores the top-k candidates of each row from the last committed token's state; drafts are walked greedily, and sampled rounds verify them as certain tokens |
 
 `nDraft` is capped at the model's block size (`DFlashDraft.maxDraft()`). The decoded part of each
 prompt must fit in one target batch.

@@ -18,12 +18,12 @@ Rendering the template and turning scores into answers are left to the caller, t
 | any model (`CUSTOM`) | `LabelDecider.custom(..., context, codes)` | `TextPrompt`, `MediaPrompt` | logit of its caller-chosen code token at the last prompt token |
 | `kev` | `KevDecider.create(...)` | `TextPrompt` with `nOptions` markers | dot product of the last token's hidden state with the hidden state at its `<\|box_end\|>` marker |
 | `laya` | `LayaDecider.create(...)` | `LayaPrompt` (tokens, `QuestionType`) | the question type's column of the hidden state at its mask-token marker |
-| `clef`, `vllm-decision2` | `ClefDecider.create(...)` | `ClefPrompt` (tokens, a `DecisionOrder` per token) | joint head output for its `DecisionOrder.OPTION` span |
+| `clef`, `cloudflare-clef-omni`, `vllm-decision2` | `ClefDecider.create(...)` | `ClefPrompt` (tokens, a `DecisionOrder` per token) | joint head output for its `DecisionOrder.OPTION` span |
 | `openbmb-minicpm-ocr-jev` | `PooledDecider.create(...)` | `TextPrompt`, `MediaPrompt` | one score per class (`classes()`), the pooled output of the sequence |
 
 Each `create` checks that the model is of its family. kev and laya find the option markers in the
-prompt tokens themselves. `kev`, `laya`, `clef`, `vllm-decision2` and `openbmb-minicpm-ocr-jev`
-read the embeddings output, so their context runs in embedding mode, each prompt is a forward pass
+prompt tokens themselves. `kev`, `laya`, `clef`, `cloudflare-clef-omni`, `vllm-decision2` and
+`openbmb-minicpm-ocr-jev` read the embeddings output, so their context runs in embedding mode, each prompt is a forward pass
 of its own, and a text prompt must fit in one batch. A clef prompt holds all the questions of a
 request, a vllm-decision2 prompt one question.
 
@@ -147,10 +147,10 @@ java -jar llamaj.cpp-<ver>.jar --model ocr.gguf --mmproj ocr-mmproj.gguf --media
 - Labels: openjev uses `A..Z a..z` and construction throws if any of them is not a single token. lev, nimble, pplx-decider, vllm-d3 and granite-switch use the codes `A..Z` then `AA..ZZ` that are single tokens, up to 255. h2o-lightning reads its label texts from the GGUF (`<arch>.decision.labels`, e.g. `" A"`), each a single distinct token; that needs the staging symbol `llama_model_decision_label` (`LlamaExt.decisionLabelsAvailable()`). Option `i` uses `labels().get(i)`; a prompt with more options than labels is rejected.
 - `scoreBiases()` returns the `<arch>.decision.score_bias.<n>.<level>` offsets keyed by the number of levels `n`: add `scoreBiases().get(n)[i]` to the raw score of level `i` of an `n`-level score question before the softmax.
 - `PooledDecider` scores every prompt into all the classes of the model: `nOptions` must be `classes().size()`.
-- `ClefDecider` needs the staging symbol `llama_batch_ext_set_decision_order` (C++-mangled, bound through `LlamaExt`); check `LlamaExt.decisionAvailable()` and `decisionResolutionReport()`. In a clef prompt, spans of the same role must be separated by `NONE` tokens; a NaN score means the head could not use the order.
+- `ClefDecider` needs the pool span staging symbols (`llama_batch_ext_set_pool_span`, `llama_batch_ext_set_pool_span_type`, `llama_get_embeddings_pool_span`; C++-mangled, bound through `LlamaExt`); check `LlamaExt.decisionAvailable()` and `decisionResolutionReport()`. In a clef prompt, each run of tokens with the same role other than `NONE` is one span, and each option span's score is read from its own pool span; a NaN score means the head could not use the order.
 - Every scoring call clears the context memory first. `LlamaDecider` is not thread-safe.
 - The caller owns the `LlamaModel`. `close()` frees only the decider's context. A decider is not `MemorySegmentAware`, so in tests close it with try-with-resources rather than `track()`.
-- Image and audio input: `LabelDecider` and `PooledDecider` only (`MediaPrompt`); kev, laya, clef and vllm-decision2 take text.
+- Image and audio input: `LabelDecider` and `PooledDecider` only (`MediaPrompt`); kev, laya, clef, cloudflare-clef-omni and vllm-decision2 take text.
 
 ## See also
 - [Reranking](../reranking/README.md): the same raw-score wrapper pattern.
