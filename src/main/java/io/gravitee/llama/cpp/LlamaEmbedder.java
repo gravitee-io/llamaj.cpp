@@ -111,6 +111,7 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
       .attentionType(attention)
       .nCtx(options.nCtx() != null ? options.nCtx() : 0);
     if (options.nBatch() != null) ctxParams.nBatch(options.nBatch());
+    ctxParams.nUBatch(ctxParams.nBatch());
     if (options.nSeqMax() != null) ctxParams.nSeqMax(options.nSeqMax());
 
     this.context = new LlamaContext(arena, model, ctxParams);
@@ -243,7 +244,7 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
    * The model's special tokens wrap the whole document, not each chunk, and belong to no chunk.
    * Needs {@link PoolingType#MEAN} (the usual choice), {@link PoolingType#CLS} or
    * {@link PoolingType#LAST}: CLS and LAST pool the first and the last token of each chunk. The
-   * document must fit in one ubatch, and the pool span staging API must be present
+   * document must fit in {@code nBatch} tokens, and the pool span staging API must be present
    * ({@link LlamaExt#poolSpansAvailable()}).
    *
    * @param chunks The consecutive pieces of one document, at most {@link #MAX_CHUNKS}
@@ -281,13 +282,21 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
 
     var ids = new ArrayList<Integer>();
     var spans = new ArrayList<Integer>();
-    if (LlamaRuntime.llama_vocab_get_add_bos(vocab.segment)) {
-      ids.add(LlamaRuntime.llama_vocab_bos(vocab.segment));
+    int[] specials;
+    try (Arena local = Arena.ofConfined()) {
+      specials = tokenize(local, "", true);
+    }
+    int prefix = specials.length > 0 &&
+      specials[0] == LlamaRuntime.llama_vocab_bos(vocab.segment)
+      ? 1
+      : 0;
+    for (int k = 0; k < prefix; k++) {
+      ids.add(specials[k]);
       spans.add(0);
     }
     try (Arena local = Arena.ofConfined()) {
       for (int c = 0; c < chunks.size(); c++) {
-        int[] tokens = tokenize(local, chunks.get(c));
+        int[] tokens = tokenize(local, chunks.get(c), false);
         if (tokens.length == 0) {
           throw new IllegalArgumentException(
             "chunk %d has no token".formatted(c)
@@ -299,18 +308,14 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
         }
       }
     }
-    if (LlamaRuntime.llama_vocab_get_add_eos(vocab.segment)) {
-      ids.add(LlamaRuntime.llama_vocab_eos(vocab.segment));
+    for (int k = prefix; k < specials.length; k++) {
+      ids.add(specials[k]);
       spans.add(0);
     }
-    if (LlamaRuntime.llama_vocab_get_add_sep(vocab.segment)) {
-      ids.add(LlamaRuntime.llama_vocab_sep(vocab.segment));
-      spans.add(0);
-    }
-    int limit = Math.min(context.nBatch(), context.nUBatch());
+    int limit = context.nUBatch();
     if (ids.size() > limit) {
       throw new LlamaException(
-        "the document has %d tokens, a chunked pass reads at most %d (nBatch and nUBatch)".formatted(
+        "the document has %d tokens, a chunked pass reads at most nBatch=%d".formatted(
           ids.size(),
           limit
         )
@@ -371,7 +376,7 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
       .toList();
   }
 
-  private int[] tokenize(Arena local, String text) {
+  private int[] tokenize(Arena local, String text, boolean addSpecial) {
     var segment = local.allocateFrom(text);
     int len = (int) segment.byteSize() - 1;
     int n = -llama_tokenize(
@@ -380,7 +385,7 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
       len,
       MemorySegment.NULL,
       0,
-      false,
+      addSpecial,
       true
     );
     if (n <= 0) {
@@ -388,7 +393,8 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
     }
     var tokens = local.allocate(JAVA_INT, n);
     if (
-      llama_tokenize(vocab.segment, segment, len, tokens, n, false, true) < 0
+      llama_tokenize(vocab.segment, segment, len, tokens, n, addSpecial, true) <
+      0
     ) {
       throw new LlamaException("failed to tokenize a chunk");
     }
@@ -448,7 +454,7 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
    *
    * @param nCtx      Context size in tokens; {@code null} -> {@code 0}, which makes llama.cpp
    *                  substitute the model's trained context length ({@code hparams.n_ctx_train})
-   * @param nBatch    Batch size in tokens; {@code null} -> llama.cpp's default
+   * @param nBatch    Batch and ubatch size in tokens; {@code null} -> llama.cpp's default
    * @param nSeqMax   Maximum sequences packed per decode; {@code null} -> llama.cpp's default.
    *                  Higher values increase parallelism (at the cost of more
    *                  KV cache memory).

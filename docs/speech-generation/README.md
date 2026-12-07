@@ -53,12 +53,13 @@ It prints the model's voices, then writes a 16-bit mono WAV file (`speech.wav` b
 ### Delivery
 ```java
 var delivery = LlamaSpeaker.Delivery.defaults().withSpeed(1.1f).withLoudness(-16f);
-var speech = speaker.speak(LlamaSpeaker.Request.of("A little faster, please."), delivery);
+var speech = speaker.speak(LlamaSpeaker.Request.of("A little faster, please."), delivery, null);
 
 // Clone a voice, with what the clip says for the models that use it
 var cloned = speaker.speak(
     LlamaSpeaker.Request.of("Hello again.").withSpeakerReference(clip),
-    LlamaSpeaker.Delivery.defaults().withReferenceTranscript("Transcript of the clip."));
+    LlamaSpeaker.Delivery.defaults().withReferenceTranscript("Transcript of the clip."),
+    null);
 ```
 
 | Field | Range | Effect |
