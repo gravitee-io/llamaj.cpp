@@ -1106,6 +1106,50 @@ public final class LlamaRuntime {
     );
   }
 
+  public static int mtmd_helper_get_media_meta(
+    MemorySegment buf,
+    long len,
+    MemorySegment opt,
+    MemorySegment out
+  ) {
+    return llama_h(
+      "mtmd_helper_get_media_meta",
+      new Class<?>[] {
+        MEM_SEG_CLASS,
+        long.class,
+        MEM_SEG_CLASS,
+        MEM_SEG_CLASS,
+      },
+      buf,
+      len,
+      opt,
+      out
+    );
+  }
+
+  public static MemorySegment mtmd_helper_media_meta_allocate(
+    SegmentAllocator allocator
+  ) {
+    return invoke(
+      "mtmd_helper_media_meta",
+      "allocate",
+      new Class<?>[] { SegmentAllocator.class },
+      allocator
+    );
+  }
+
+  public static <T> T mtmd_helper_media_meta_field(
+    MemorySegment meta,
+    String field
+  ) {
+    return invoke(
+      "mtmd_helper_media_meta",
+      field,
+      new Class<?>[] { MEM_SEG_CLASS },
+      meta
+    );
+  }
+
   public static MemorySegment mtmd_helper_init_opt_video_params(
     MemorySegment opt
   ) {
@@ -1334,6 +1378,14 @@ public final class LlamaRuntime {
       new Class<?>[] { MEM_SEG_CLASS, MEM_SEG_CLASS },
       gen,
       inp
+    );
+  }
+
+  public static int mtmd_helper_gen_audio_max_frames(MemorySegment gen) {
+    return llama_h(
+      "mtmd_helper_gen_audio_max_frames",
+      new Class<?>[] { MEM_SEG_CLASS },
+      gen
     );
   }
 
@@ -1733,6 +1785,22 @@ public final class LlamaRuntime {
   ) {
     return llama_h(
       "llama_model_target_layer_ids",
+      new Class<?>[] { MEM_SEG_CLASS },
+      model
+    );
+  }
+
+  public static int llama_model_dflash_variant(MemorySegment model) {
+    return llama_h(
+      "llama_model_dflash_variant",
+      new Class<?>[] { MEM_SEG_CLASS },
+      model
+    );
+  }
+
+  public static int llama_model_dflash_selector_top_k(MemorySegment model) {
+    return llama_h(
+      "llama_model_dflash_selector_top_k",
       new Class<?>[] { MEM_SEG_CLASS },
       model
     );
@@ -3032,6 +3100,30 @@ public final class LlamaRuntime {
 
   public static int llama_vocab_sep(MemorySegment vocab) {
     return llama_h("llama_vocab_sep", new Class<?>[] { MEM_SEG_CLASS }, vocab);
+  }
+
+  public static boolean llama_vocab_get_add_bos(MemorySegment vocab) {
+    return llama_h(
+      "llama_vocab_get_add_bos",
+      new Class<?>[] { MEM_SEG_CLASS },
+      vocab
+    );
+  }
+
+  public static boolean llama_vocab_get_add_eos(MemorySegment vocab) {
+    return llama_h(
+      "llama_vocab_get_add_eos",
+      new Class<?>[] { MEM_SEG_CLASS },
+      vocab
+    );
+  }
+
+  public static boolean llama_vocab_get_add_sep(MemorySegment vocab) {
+    return llama_h(
+      "llama_vocab_get_add_sep",
+      new Class<?>[] { MEM_SEG_CLASS },
+      vocab
+    );
   }
 
   public static int llama_vocab_mask(MemorySegment vocab) {

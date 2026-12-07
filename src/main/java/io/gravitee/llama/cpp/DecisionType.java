@@ -40,10 +40,11 @@ import java.util.Optional;
  *   <li>{@link #GRANITE_SWITCH} — same as pplx-decider, run by an adapter built into the model</li>
  *   <li>{@link #H2O_LIGHTNING} — same as openjev, the label texts read from the GGUF</li>
  *   <li>{@link #MINICPM_OCR_JEV} — one score per class, the pooled output of the last token</li>
+ *   <li>{@link #CLEF_OMNI} — same as clef, on an omni backbone</li>
  * </ul>
  * Each family has its decider: {@link LabelDecider} (openjev, lev, nimble, pplx-decider, vllm-d3,
  * granite-switch, h2o-lightning, and {@link #CUSTOM}), {@link KevDecider}, {@link LayaDecider},
- * {@link ClefDecider} (clef, vllm-decision2) and {@link PooledDecider} (openbmb-minicpm-ocr-jev);
+ * {@link ClefDecider} (clef, cloudflare-clef-omni, vllm-decision2) and {@link PooledDecider} (openbmb-minicpm-ocr-jev);
  * {@link LlamaDecider#create} picks it from the metadata.
  *
  * @author Rémi SULTAN (remi.sultan at graviteesource.com)
@@ -62,6 +63,7 @@ public enum DecisionType {
   GRANITE_SWITCH("granite-switch"),
   H2O_LIGHTNING("h2o-lightning"),
   MINICPM_OCR_JEV("openbmb-minicpm-ocr-jev"),
+  CLEF_OMNI("cloudflare-clef-omni"),
   /**
    * Any causal model scored on caller-chosen label tokens ({@link LabelDecider#custom}); never read
    * from GGUF metadata.

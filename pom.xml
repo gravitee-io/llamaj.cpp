@@ -22,7 +22,7 @@
     <parent>
         <groupId>io.gravitee</groupId>
         <artifactId>gravitee-parent</artifactId>
-        <version>25.0.0</version>
+        <version>25.1.2</version>
     </parent>
 
     <groupId>io.gravitee.llama.cpp</groupId>
@@ -43,7 +43,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>25</maven.compiler.release>
-        <junit-jupiter-api.version>6.0.3</junit-jupiter-api.version>
+        <junit-jupiter-api.version>6.1.3</junit-jupiter-api.version>
         <assertj-core.version>3.27.7</assertj-core.version>
         <llama.cpp.version>v1.1.1</llama.cpp.version>
         <llama.cpp.dir>${project.basedir}/../llama.cpp</llama.cpp.dir>
@@ -58,7 +58,7 @@
                     <plugin>
                         <groupId>org.codehaus.mojo</groupId>
                         <artifactId>exec-maven-plugin</artifactId>
-                        <version>3.6.3</version>
+                        <version>3.8.0</version>
                         <executions>
                             <!-- Download jextract before generating sources for Linux -->
                             <execution>
@@ -179,7 +179,7 @@
                     <plugin>
                         <groupId>org.codehaus.mojo</groupId>
                         <artifactId>exec-maven-plugin</artifactId>
-                        <version>3.6.3</version>
+                        <version>3.8.0</version>
                         <executions>
                             <!-- Download jextract before generating sources for macOS -->
                             <execution>
@@ -447,7 +447,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.5.5</version>
+                <version>3.6.1</version>
                 <configuration>
                     <argLine>--enable-native-access=ALL-UNNAMED</argLine>
                 </configuration>
@@ -463,7 +463,7 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>build-helper-maven-plugin</artifactId>
-                <version>3.6.1</version>
+                <version>3.9.0</version>
                 <executions>
                     <execution>
                         <id>add-source</id>
@@ -481,13 +481,10 @@
             </plugin>
             <plugin>
                 <!--
-                  Inherited from gravitee-parent. ArchUnit 1.2.1 bundles a
-                  shaded ASM that cannot parse Java 25 (class-file major 69)
-                  bytecode, so scanning the jextract-generated bindings spams
-                  "Unsupported class file major version 69". The rule only logs
-                  (it never fails the build) and cannot read the generated FFM
-                  bindings anyway, so skip it until the parent ships an
-                  ArchUnit new enough for class v69.
+                  Inherited from gravitee-parent. Its rules check Slf4j and
+                  ExecutionContext logging, which this library does not use,
+                  and they fail the build on error while scanning the large
+                  jextract-generated FFM bindings, so they stay skipped.
                 -->
                 <groupId>io.gravitee.maven</groupId>
                 <artifactId>gravitee-archrules-maven-plugin</artifactId>

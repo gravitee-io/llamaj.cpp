@@ -17,10 +17,10 @@ package io.gravitee.llama.cpp;
 
 /**
  * The role of a prompt token for a joint decision head ({@link DecisionType#CLEF}), mirroring
- * llama.cpp's staging {@code enum llama_decision_order}.
+ * llama.cpp's staging {@code enum llama_pool_span_type}.
  * <p>
- * A run of tokens with the same value is one span; spans must be separated by {@link #NONE}
- * tokens. An option span belongs to the last question span before it.
+ * A run of tokens with the same value other than {@link #NONE} is one span. An option span
+ * belongs to the last question span before it.
  *
  * @author Rémi SULTAN (remi.sultan at graviteesource.com)
  * @author GraviteeSource Team
@@ -43,7 +43,7 @@ public enum DecisionOrder {
     this.nativeValue = nativeValue;
   }
 
-  /** The native {@code llama_decision_order} value. */
+  /** The native {@code llama_pool_span_type} value. */
   public int nativeValue() {
     return nativeValue;
   }

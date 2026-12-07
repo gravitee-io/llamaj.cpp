@@ -1,18 +1,18 @@
 version: 2.1
 
 orbs:
-  gh: circleci/github-cli@2.7.2
+  gh: circleci/github-cli@3.0.1
   keeper: gravitee-io/keeper@0.7.3
 
 executors:
   macos-executor:
     macos:
-      xcode: "26.6"
+      xcode: "27.3.0"
     resource_class: m4pro.medium
 
   ubuntu_linux_x86_64:
     docker:
-      - image: ubuntu:noble
+      - image: ubuntu:resolute
     working_directory: /home/circleci
     resource_class: medium
 

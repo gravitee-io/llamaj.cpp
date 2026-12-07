@@ -14,6 +14,7 @@ Multimodal support lets you attach images (JPEG, PNG, GIF, BMP, WebP, TIFF) and 
 - `MtmdAudio` — audio media; factories `fromFile`, `fromBytes`, `fromSamples` (all take a target sample rate).
 - `MtmdVideo` — video media read as frames with timestamp text between them; factories `fromFile`, `fromBytes` (take the `MtmdContext` and `MtmdVideo.Options`: `fpsTarget`, `ffmpegBinDir`, `timestampIntervalMs`, `noSoundtrack`); `info()` gives width, height, fps and frame count.
 - `MtmdMediaFactory` — auto-detects and loads media via built-in handlers (`from`, `fromFile`).
+- `MediaMeta` — `MediaMeta.of(bytes)` / `MediaMeta.of(path)` reads a media file's type (`IMAGE`, `AUDIO`, `VIDEO`), size, source sample rate, duration and frame count from its headers, without decoding it or needing an `MtmdContext`; empty if the format is not recognised.
 - `MediaHandler<T>` / `VideoHandler` / `ImageHandler` / `AudioHandler` — pluggable loaders; video matches by extension (mp4, m4v, mov, mkv, webm, avi), audio matches WAV by extension/magic bytes, image is the fallback.
 - `AudioLoader` / `AudioFormat` — Java Sound decoding + resampling and WAV/MP3/FLAC detection.
 - `ConversationState.setMedia(List<MtmdMedia>)` — attaches loaded media to the prompt (one item per media marker).

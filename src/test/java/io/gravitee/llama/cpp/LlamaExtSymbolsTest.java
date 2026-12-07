@@ -17,11 +17,12 @@ package io.gravitee.llama.cpp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.gravitee.llama.cpp.cxx.CxxParam;
 import org.junit.jupiter.api.Test;
 
 /**
- * Locks the derived Itanium mangling of the staging (clef) symbol against the name exported by
- * libllama, and checks the reports name every MTP/EAGLE3 C symbol. Pure string logic — no native lib needed —
+ * Locks the derived Itanium mangling of the staging (pool span, decision label) symbols against the
+ * names exported by libllama, and checks the reports name every MTP/EAGLE3 C symbol. Pure string logic — no native lib needed —
  * so a typo in a signature declaration fails fast in any environment. Whether the symbols
  * actually resolve against the bundled build is asserted separately by
  * {@code MtpEagle3SpeculativeTest#staging_symbols_resolve_against_bundled_llama_cpp}.
@@ -32,11 +33,19 @@ class LlamaExtSymbolsTest {
 
   @Test
   void derived_symbols_match_libllama_exports() {
-    // Joint decision head (clef) — verified against a clang++ build of the llama-ext.h declaration.
-    assertThat(LlamaExt.BATCH_EXT_SET_DECISION_ORDER.symbol()).isEqualTo(
-      "_Z34llama_batch_ext_set_decision_orderP15llama_batch_exti20llama_decision_order"
+    assertThat(LlamaExt.BATCH_EXT_SET_POOL_SPAN.symbol()).isEqualTo(
+      "_Z29llama_batch_ext_set_pool_spanP15llama_batch_extii"
+    );
+    assertThat(LlamaExt.BATCH_EXT_SET_POOL_SPAN_TYPE.symbol()).isEqualTo(
+      "_Z34llama_batch_ext_set_pool_span_typeP15llama_batch_exti20llama_pool_span_type"
+    );
+    assertThat(LlamaExt.GET_EMBEDDINGS_POOL_SPAN.symbol()).isEqualTo(
+      "_Z30llama_get_embeddings_pool_spanP13llama_contexti"
     );
 
+    assertThat(CxxParam.DECISION_ORDER.mangle()).isEqualTo(
+      CxxParam.POOL_SPAN_TYPE.mangle()
+    );
     assertThat(LlamaExt.MODEL_DECISION_LABEL.symbol()).isEqualTo(
       "_Z26llama_model_decision_labelPK11llama_modelj"
     );
@@ -58,11 +67,33 @@ class LlamaExtSymbolsTest {
       .contains("llama_get_embeddings_nextn")
       .contains("llama_model_target_layer_ids");
 
-    assertThat(LlamaExt.decisionResolutionReport()).contains(
-      "llama_batch_ext_set_decision_order"
-    );
+    assertThat(LlamaExt.decisionResolutionReport())
+      .contains("llama_batch_ext_set_pool_span")
+      .contains("llama_batch_ext_set_pool_span_type")
+      .contains("llama_get_embeddings_pool_span");
+    assertThat(LlamaExt.poolSpansResolutionReport())
+      .contains("llama_batch_ext_set_pool_span")
+      .contains("llama_get_embeddings_pool_span");
     assertThat(LlamaExt.decisionLabelsResolutionReport()).contains(
       "llama_model_decision_label"
     );
+  }
+
+  @Test
+  void decision_order_maps_each_run_of_one_role_to_a_pool_span() {
+    var Q = DecisionOrder.QUESTION_CHOICE;
+    var O = DecisionOrder.OPTION;
+    var N = DecisionOrder.NONE;
+    var run = new LlamaExt.DecisionRun();
+    assertThat(run.tag(0, Q)).isEqualTo(1);
+    assertThat(run.opened).isTrue();
+    assertThat(run.tag(1, N)).isZero();
+    assertThat(run.tag(2, O)).isEqualTo(2);
+    assertThat(run.tag(3, O)).isEqualTo(2);
+    assertThat(run.opened).isFalse();
+    assertThat(run.tag(4, Q)).isEqualTo(3);
+    assertThat(run.tag(6, Q)).isEqualTo(4);
+    assertThat(run.opened).isTrue();
+    assertThat(run.tag(0, O)).isEqualTo(1);
   }
 }

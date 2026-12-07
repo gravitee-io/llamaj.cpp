@@ -25,20 +25,21 @@ import static io.gravitee.llama.cpp.LlamaRuntime.llama_process;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 import java.lang.foreign.Arena;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.IntStream;
 
 /**
- * Decider for {@link DecisionType#CLEF} and {@link DecisionType#VLLM_DECISION2}: a joint head that
- * reads every question and option span of one prompt, tagged with a {@link DecisionOrder} per token
- * ({@link ClefPrompt}), and returns one score per {@link DecisionOrder#OPTION} span in prompt order.
- * A clef prompt holds all the questions of a request, a vllm-decision2 prompt one question. A NaN
- * score means the head could not use the order.
+ * Decider for {@link DecisionType#CLEF}, {@link DecisionType#CLEF_OMNI} and
+ * {@link DecisionType#VLLM_DECISION2}: a joint head that reads every question and option span of
+ * one prompt, tagged with a {@link DecisionOrder} per token ({@link ClefPrompt}), and returns one
+ * score per {@link DecisionOrder#OPTION} span in prompt order. A clef prompt holds all the
+ * questions of a request, a vllm-decision2 prompt one question. A NaN score means the head could
+ * not use the order.
  * <p>
- * Spans of the same role must be separated by {@link DecisionOrder#NONE} tokens; an option span
- * belongs to the last question span before it. One prompt per forward pass; a prompt must fit in
- * one batch. Needs the staging symbol {@code llama_batch_ext_set_decision_order}
+ * Each run of tokens with the same role other than {@link DecisionOrder#NONE} is one pool span;
+ * an option span belongs to the last question span before it. One prompt per forward pass; a
+ * prompt must fit in one batch. Needs the pool span staging symbols
  * ({@link LlamaExt#decisionAvailable()}).
  *
  * @author Rémi SULTAN (remi.sultan at graviteesource.com)
@@ -61,7 +62,11 @@ public final class ClefDecider extends LlamaDecider {
   ) {
     var type = requireFamily(
       model,
-      Set.of(DecisionType.CLEF, DecisionType.VLLM_DECISION2)
+      Set.of(
+        DecisionType.CLEF,
+        DecisionType.CLEF_OMNI,
+        DecisionType.VLLM_DECISION2
+      )
     );
     return new ClefDecider(arena, model, type, options);
   }
@@ -90,7 +95,7 @@ public final class ClefDecider extends LlamaDecider {
     checkNotFreed();
     if (!LlamaExt.decisionAvailable()) {
       throw new LlamaException(
-        "%s needs llama_batch_ext_set_decision_order:%n%s".formatted(
+        "%s needs the pool span staging API:%n%s".formatted(
           type().metaName(),
           LlamaExt.decisionResolutionReport()
         )
@@ -102,9 +107,11 @@ public final class ClefDecider extends LlamaDecider {
   private float[] scoreOne(ClefPrompt prompt) {
     var order = prompt.order();
     int[] tokens = prompt.tokens();
+    int[] spans = prompt.spans();
     checkFitsOneBatch(tokens.length);
     context.getMemory().clear();
 
+    var optionSpans = new ArrayList<Integer>();
     var batch = llama_batch_ext_init(context.segment);
     if (batch == null || batch.address() == 0) {
       throw new LlamaException("llama_batch_ext_init failed");
@@ -119,10 +126,16 @@ public final class ClefDecider extends LlamaDecider {
           );
         }
         pos.set(JAVA_INT, 0, k);
+        boolean opensSpan =
+          spans[k] != 0 && (k == 0 || spans[k - 1] != spans[k]);
+        if (opensSpan && order[k] == DecisionOrder.OPTION) {
+          optionSpans.add(spans[k]);
+        }
         if (
           !llama_batch_ext_set_pos(batch, idx, pos) ||
           !llama_batch_ext_set_output_embd(batch, idx, true) ||
-          !LlamaExt.setDecisionOrder(batch, idx, order[k])
+          (opensSpan && !LlamaExt.setPoolSpanType(batch, spans[k], order[k])) ||
+          (spans[k] != 0 && !LlamaExt.setPoolSpan(batch, idx, spans[k]))
         ) {
           throw new LlamaException(
             "failed to fill the clef batch at %d".formatted(k)
@@ -143,11 +156,20 @@ public final class ClefDecider extends LlamaDecider {
       llama_batch_ext_free(batch);
     }
 
-    // the scores are the first output rows, one value each
-    float[] scores = new float[prompt.nOptions()];
-    IntStream.range(0, scores.length).forEach(i ->
-      scores[i] = context.getEmbeddingsIth(i)[0]
-    );
+    float[] scores = new float[optionSpans.size()];
+    for (int i = 0; i < scores.length; i++) {
+      float[] score = LlamaExt.getEmbeddingsPoolSpan(
+        context,
+        optionSpans.get(i),
+        1
+      );
+      if (score == null) {
+        throw new LlamaException(
+          "no score for option span %d".formatted(optionSpans.get(i))
+        );
+      }
+      scores[i] = score[0];
+    }
     return scores;
   }
 }

@@ -17,8 +17,9 @@ package io.gravitee.llama.cpp;
 
 import static io.gravitee.llama.cpp.cxx.CxxParam.BATCH_EXT;
 import static io.gravitee.llama.cpp.cxx.CxxParam.CONST_MODEL;
-import static io.gravitee.llama.cpp.cxx.CxxParam.DECISION_ORDER;
+import static io.gravitee.llama.cpp.cxx.CxxParam.CTX;
 import static io.gravitee.llama.cpp.cxx.CxxParam.INT32;
+import static io.gravitee.llama.cpp.cxx.CxxParam.POOL_SPAN_TYPE;
 import static io.gravitee.llama.cpp.cxx.CxxParam.UINT32;
 import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_BOOLEAN;
@@ -32,23 +33,27 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
- * MTP "nextn" self-speculation, EAGLE3 layer-input extraction, the decision order read by a
- * joint decision head (clef, vllm-decision2), and the label texts of a decision model.
+ * MTP "nextn" self-speculation, EAGLE3 layer-input extraction, pool spans (one pooled output per
+ * span of a sequence, and the span roles a joint decision head such as clef reads), and the label
+ * texts of a decision model.
  *
  * <p>MTP and EAGLE3 are part of the public C API ({@code llama.h}) since llama.cpp v1.0.0 and
  * go through the jextract bindings in {@link LlamaRuntime}. {@link #available()} and
  * {@link #eagle3Available()} still check that the loaded {@code libllama} exports them, so a
  * native library from an older release (e.g. via {@code LLAMA_CPP_LIB_PATH}) is refused up front.
  *
- * <p>The decision order and the decision labels stay in llama.cpp's <b>staging</b> header
+ * <p>Pool spans and the decision labels stay in llama.cpp's <b>staging</b> header
  * ({@code src/llama-ext.h}), which is not inside an {@code extern "C"} block: they are exported
  * under <b>C++-mangled</b> names (Itanium ABI, identical on macOS-arm64 and Linux-x86_64) that
  * jextract cannot bind, so each is declared as a {@link CxxFunction} and resolved through
  * {@link io.gravitee.llama.cpp.cxx}. If upstream changes a signature the mangled symbol vanishes
- * and {@link #decisionAvailable()} / {@link #decisionLabelsAvailable()} return {@code false};
- * {@code LlamaExtSymbolsTest} locks the derived manglings.
+ * and {@link #poolSpansAvailable()} / {@link #decisionAvailable()} /
+ * {@link #decisionLabelsAvailable()} return {@code false}; {@code LlamaExtSymbolsTest} locks the
+ * derived manglings.
  *
  * @author GraviteeSource Team
  */
@@ -72,13 +77,26 @@ public final class LlamaExt {
     "llama_model_target_layer_ids_n"
   );
 
-  // Decision staging symbols (C++-mangled): joint decision head order (clef) and labels.
-  static final CxxFunction BATCH_EXT_SET_DECISION_ORDER = CxxFunction.of(
-    "llama_batch_ext_set_decision_order",
+  // Pool span staging symbols (C++-mangled): spans, their role for a joint decision head, results.
+  static final CxxFunction BATCH_EXT_SET_POOL_SPAN = CxxFunction.of(
+    "llama_batch_ext_set_pool_span",
     JAVA_BOOLEAN,
     BATCH_EXT,
     INT32,
-    DECISION_ORDER
+    INT32
+  );
+  static final CxxFunction BATCH_EXT_SET_POOL_SPAN_TYPE = CxxFunction.of(
+    "llama_batch_ext_set_pool_span_type",
+    JAVA_BOOLEAN,
+    BATCH_EXT,
+    INT32,
+    POOL_SPAN_TYPE
+  );
+  static final CxxFunction GET_EMBEDDINGS_POOL_SPAN = CxxFunction.of(
+    "llama_get_embeddings_pool_span",
+    ADDRESS,
+    CTX,
+    INT32
   );
   static final CxxFunction MODEL_DECISION_LABEL = CxxFunction.of(
     "llama_model_decision_label",
@@ -87,8 +105,15 @@ public final class LlamaExt {
     UINT32
   );
 
+  static final List<CxxFunction> POOL_SPAN_GROUP = List.of(
+    BATCH_EXT_SET_POOL_SPAN,
+    GET_EMBEDDINGS_POOL_SPAN
+  );
+
   static final List<CxxFunction> DECISION_GROUP = List.of(
-    BATCH_EXT_SET_DECISION_ORDER
+    BATCH_EXT_SET_POOL_SPAN,
+    BATCH_EXT_SET_POOL_SPAN_TYPE,
+    GET_EMBEDDINGS_POOL_SPAN
   );
 
   static final List<CxxFunction> DECISION_LABELS_GROUP = List.of(
@@ -141,7 +166,17 @@ public final class LlamaExt {
     return report(EAGLE3_GROUP);
   }
 
-  /** True if the decision-order staging symbol (clef) resolved against the loaded {@code libllama}. */
+  /** True if the pool span staging symbols resolved against the loaded {@code libllama}. */
+  public static boolean poolSpansAvailable() {
+    return CxxFunctions.allResolve(POOL_SPAN_GROUP);
+  }
+
+  /** Per-symbol resolution report for the pool span staging group. */
+  public static String poolSpansResolutionReport() {
+    return CxxFunctions.report(POOL_SPAN_GROUP);
+  }
+
+  /** True if the staging symbols a joint decision head (clef) needs resolved against the loaded {@code libllama}. */
   public static boolean decisionAvailable() {
     return CxxFunctions.allResolve(DECISION_GROUP);
   }
@@ -181,22 +216,118 @@ public final class LlamaExt {
   }
 
   /**
-   * Tag entry {@code idx} of an extended batch with the {@code llama_decision_order} a joint
-   * decision head reads ({@link DecisionOrder#nativeValue()}).
+   * Tag entry {@code idx} of an extended batch with the role a joint decision head reads, on top
+   * of the pool spans of llama.cpp v1.1.1: a run of consecutive entries with the same role other
+   * than {@link DecisionOrder#NONE} is one span, opened with {@link #setPoolSpan} and typed with
+   * {@link #setPoolSpanType}. Spans are numbered from 1 in batch order; read the score of an
+   * option span with {@link #getEmbeddingsPoolSpan}{@code (ctx, span, 1)}. Tag the entries in
+   * index order; a batch filled again from index 0 starts over.
    *
    * @return false if the index is out of the batch
+   * @deprecated use {@link #setPoolSpan} and {@link #setPoolSpanType}
    */
+  @Deprecated(since = "2.13.0")
   public static boolean setDecisionOrder(
     MemorySegment batchExt,
     int idx,
     DecisionOrder order
   ) {
+    synchronized (DECISION_RUNS) {
+      DecisionRun run = DECISION_RUNS.computeIfAbsent(batchExt, b ->
+        new DecisionRun()
+      );
+      int span = run.tag(idx, order);
+      if (run.opened && !setPoolSpanType(batchExt, span, order)) {
+        return false;
+      }
+      return setPoolSpan(batchExt, idx, span);
+    }
+  }
+
+  static final class DecisionRun {
+
+    private int lastIdx = -1;
+    private DecisionOrder lastOrder = DecisionOrder.NONE;
+    private int spans = 0;
+    boolean opened;
+
+    int tag(int idx, DecisionOrder order) {
+      if (idx <= lastIdx) {
+        lastIdx = -1;
+        lastOrder = DecisionOrder.NONE;
+        spans = 0;
+      }
+      opened =
+        order != DecisionOrder.NONE &&
+        (idx != lastIdx + 1 || order != lastOrder);
+      if (opened) {
+        spans++;
+      }
+      lastIdx = idx;
+      lastOrder = order;
+      return order == DecisionOrder.NONE ? 0 : spans;
+    }
+  }
+
+  private static final Map<MemorySegment, DecisionRun> DECISION_RUNS =
+    new WeakHashMap<>();
+
+  /**
+   * Put entry {@code idx} of an extended batch in pool span {@code span} ({@code 0} = no span). A
+   * span is one run of entries of one sequence, spans do not overlap, and a batch with spans is
+   * read in one ubatch. With mean, cls or last pooling each span is pooled instead of each
+   * sequence ({@link #getEmbeddingsPoolSpan}).
+   *
+   * @return false if the index is out of the batch or the span is negative
+   */
+  public static boolean setPoolSpan(MemorySegment batchExt, int idx, int span) {
     return (boolean) CxxFunctions.call(
-      BATCH_EXT_SET_DECISION_ORDER,
+      BATCH_EXT_SET_POOL_SPAN,
       batchExt,
       idx,
-      order.nativeValue()
+      span
     );
+  }
+
+  /**
+   * Set the role a joint decision head reads for pool span {@code span} (&gt; 0), as the native
+   * {@code llama_pool_span_type} ({@link DecisionOrder#nativeValue()}). An option span belongs to
+   * the last question span before it.
+   *
+   * @return false if the span or the role is out of range
+   */
+  public static boolean setPoolSpanType(
+    MemorySegment batchExt,
+    int span,
+    DecisionOrder type
+  ) {
+    return (boolean) CxxFunctions.call(
+      BATCH_EXT_SET_POOL_SPAN_TYPE,
+      batchExt,
+      span,
+      type.nativeValue()
+    );
+  }
+
+  /**
+   * The result of pool span {@code span} of the last batch: {@code n} pooled values, or the score
+   * of an option span of a decision head ({@code n = 1}); {@code null} if the batch had no such
+   * span.
+   */
+  public static float[] getEmbeddingsPoolSpan(
+    LlamaContext ctx,
+    int span,
+    int n
+  ) {
+    MemorySegment ptr = (MemorySegment) CxxFunctions.call(
+      GET_EMBEDDINGS_POOL_SPAN,
+      ctx.segment,
+      span
+    );
+    if (ptr == null || ptr.equals(MemorySegment.NULL)) {
+      return null;
+    }
+    return ptr.reinterpret((long) n * Float.BYTES).toArray(JAVA_FLOAT);
   }
 
   /**
@@ -287,6 +418,23 @@ public final class LlamaExt {
       model.segment
     );
     return ptr.reinterpret((long) n * Integer.BYTES).toArray(JAVA_INT);
+  }
+
+  /**
+   * The head of a DFlash draft model as the loader picked it, the native
+   * {@code llama_dflash_variant}: {@code 0} dflash, {@code 1} dflash2, {@code 2} dspark,
+   * {@code 3} lilicorr, {@code -1} for a model that is not a DFlash draft.
+   */
+  public static int dflashVariant(LlamaModel model) {
+    return LlamaRuntime.llama_model_dflash_variant(model.segment);
+  }
+
+  /**
+   * The number of candidate tokens a DFlash2 draft keeps per block position, as the loader read it;
+   * {@code 0} if the model has no selector head.
+   */
+  public static int dflashSelectorTopK(LlamaModel model) {
+    return LlamaRuntime.llama_model_dflash_selector_top_k(model.segment);
   }
 
   /* ---------------- jextract-struct helper (not a staging symbol) ---------------- */

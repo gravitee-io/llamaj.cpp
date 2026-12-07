@@ -77,6 +77,26 @@ class MtmdNativeDecodeTest extends LlamaCppTest {
     }
   }
 
+  @Test
+  void media_meta_reads_the_headers_of_an_image_and_an_audio_clip()
+    throws IOException, URISyntaxException {
+    var image = MediaMeta.of(resource("man.jpg")).orElseThrow();
+    assertThat(image.type()).isEqualTo(MediaMeta.Type.IMAGE);
+    assertThat(image.width()).isPositive();
+    assertThat(image.height()).isPositive();
+
+    var audio = MediaMeta.of(resource("audio.wav")).orElseThrow();
+    assertThat(audio.type()).isEqualTo(MediaMeta.Type.AUDIO);
+    assertThat(audio.sampleRate()).isPositive();
+    assertThat(audio.duration()).isPositive();
+
+    assertThat(MediaMeta.of(new byte[] { 1, 2, 3, 4 }).isPresent()).isFalse();
+  }
+
+  private Path resource(String name) throws URISyntaxException {
+    return Path.of(getClass().getClassLoader().getResource(name).toURI());
+  }
+
   private MtmdContext loadVlContext() throws IOException {
     Path mainModel = getModelPath(MODEL_VL_PATH, VL_TEXT);
     if (!Files.isRegularFile(mainModel)) {

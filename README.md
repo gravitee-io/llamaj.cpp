@@ -47,7 +47,7 @@ Full documentation lives in **[`docs/`](./docs/README.md)** — one page per cap
 - **[Quantized KV Cache](./docs/quantized-kv-cache/README.md)** — shrink KV-cache memory by quantizing the K/V cache type.
 
 ### Retrieval & multimodal
-- **[Embeddings](./docs/embeddings/README.md)** — dense vectors with `LlamaEmbedder`.
+- **[Embeddings](./docs/embeddings/README.md)** — dense vectors with `LlamaEmbedder`, including contextual chunk embeddings (late chunking).
 - **[Reranking](./docs/reranking/README.md)** — score documents against a query with `LlamaReranker`.
 - **[Decision Models](./docs/decision-models/README.md)**: raw per-option scores from native decision models with `LlamaDecider`.
 - **[Multimodal (Vision, Video & Audio)](./docs/multimodal/README.md)** — attach images, video and audio via `MtmdContext`.
