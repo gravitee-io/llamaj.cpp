@@ -252,6 +252,14 @@ commands:
             fi
 
             mvn -s .gravitee.azure.settings.xml clean generate-sources -P$OS-$PLATFORM
+      - persist_generated_sources:
+          os: << parameters.os >>
+
+  persist_generated_sources:
+    parameters:
+      os:
+        type: string
+    steps:
       - when:
           condition:
             and:
@@ -269,10 +277,8 @@ commands:
                 root: "/Users/distiller/llamaj.cpp"
                 paths: ["target/generated-sources/io/gravitee/llama/cpp/macosx"]
 
-  release_tag:
+  install_release_tools:
     steps:
-      - attach_workspace:
-          at: llamaj.cpp
       - run:
           name: Install npm
           command: |
@@ -288,6 +294,12 @@ commands:
               conventional-changelog-cli \
               conventional-recommended-bump \
               conventional-changelog-conventionalcommits \
+
+  release_tag:
+    steps:
+      - attach_workspace:
+          at: llamaj.cpp
+      - install_release_tools
       - run:
           name: Tag release version
           command: bash $HOME_DIR/llamaj.cpp/scripts/release_tag.sh
@@ -311,6 +323,31 @@ commands:
     steps:
       - attach_workspace:
           at: .
+      - azure_deploy
+
+  snapshot_deploy_azure:
+    steps:
+      - attach_workspace:
+          at: llamaj.cpp
+      - install_release_tools
+      - run:
+          name: Compute snapshot version
+          command: bash $HOME_DIR/llamaj.cpp/scripts/snapshot_version.sh
+      - azure_deploy:
+          feed: gravitee-snapshots
+      - keeper/env-export:
+          secret-url: keeper://TIlcGPFq4rN5GvgnZb9hng/field/password
+          var-name: GITHUB_TOKEN
+      - run:
+          name: Edit Pull Request Description
+          command: bash $HOME_DIR/llamaj.cpp/scripts/snapshot_pr_note.sh
+
+  azure_deploy:
+    parameters:
+      feed:
+        type: string
+        default: gravitee
+    steps:
       - prepare-gpg
       - keeper/install
       - run:
@@ -332,7 +369,7 @@ commands:
 
             cd $HOME_DIR/llamaj.cpp/
             mvn deploy -DskipTests -Dskip.validation --no-transfer-progress -s .gravitee.azure.settings.xml \
-              -DaltDeploymentRepository=azure-artifacts-gravitee::default::https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee/maven/v1
+              -DaltDeploymentRepository=azure-artifacts-<< parameters.feed >>::default::https://pkgs.dev.azure.com/graviteeio/packages/_packaging/<< parameters.feed >>/maven/v1
 
   prepare-gpg:
     description: Prepare GPG command
@@ -380,6 +417,8 @@ jobs:
       - run-tests:
           os: "macosx"
           platform: "aarch64"
+      - persist_generated_sources:
+          os: "macosx"
 
   build_and_test_linux_x86_64:
     executor: ubuntu_linux_x86_64
@@ -400,6 +439,8 @@ jobs:
       - run-tests:
           os: "linux"
           platform: "x86_64"
+      - persist_generated_sources:
+          os: "linux"
 
   build_sources_macos:
     executor: macos-executor
@@ -485,6 +526,20 @@ jobs:
       - install_dependencies_jextract
       - maven_deploy_azure
 
+  snapshot_deploy_azure:
+    executor: ubuntu_linux_x86_64
+    environment:
+      HOME_DIR: "/home/circleci/"
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+    steps:
+      - install_dependencies
+      - install_java_dependencies
+      - install_dependencies_jextract
+      - checkout:
+          path: "/home/circleci/llamaj.cpp"
+      - snapshot_deploy_azure
+
 parameters:
   gio_action:
     type: enum
@@ -516,6 +571,17 @@ workflows:
           name: Build and Test -- Linux x86_64
           requires:
             - Setup
+          context:
+            - cicd-orchestrator
+      - snapshot_deploy_azure:
+          name: Create tmp version and publish it on Azure Artifacts
+          requires:
+            - Build and Test -- MacOs
+            - Build and Test -- Linux x86_64
+          filters:
+            branches:
+              ignore:
+                - /pull\/[0-9]+/
           context:
             - cicd-orchestrator
 
