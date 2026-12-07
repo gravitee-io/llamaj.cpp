@@ -3102,30 +3102,6 @@ public final class LlamaRuntime {
     return llama_h("llama_vocab_sep", new Class<?>[] { MEM_SEG_CLASS }, vocab);
   }
 
-  public static boolean llama_vocab_get_add_bos(MemorySegment vocab) {
-    return llama_h(
-      "llama_vocab_get_add_bos",
-      new Class<?>[] { MEM_SEG_CLASS },
-      vocab
-    );
-  }
-
-  public static boolean llama_vocab_get_add_eos(MemorySegment vocab) {
-    return llama_h(
-      "llama_vocab_get_add_eos",
-      new Class<?>[] { MEM_SEG_CLASS },
-      vocab
-    );
-  }
-
-  public static boolean llama_vocab_get_add_sep(MemorySegment vocab) {
-    return llama_h(
-      "llama_vocab_get_add_sep",
-      new Class<?>[] { MEM_SEG_CLASS },
-      vocab
-    );
-  }
-
   public static int llama_vocab_mask(MemorySegment vocab) {
     return llama_h("llama_vocab_mask", new Class<?>[] { MEM_SEG_CLASS }, vocab);
   }

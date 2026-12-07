@@ -403,18 +403,6 @@ public final class LlamaSpeaker implements Freeable, AutoCloseable {
   }
 
   /**
-   * Speaks the text of a request with a delivery.
-   *
-   * @param request  What to say
-   * @param delivery How to say it
-   * @return The speech
-   * @throws LlamaException if the model does not support the delivery
-   */
-  public Speech speak(Request request, Delivery delivery) {
-    return speak(request, delivery, null);
-  }
-
-  /**
    * Speaks the text of a request, handing the audio to {@code onAudio} as it is produced.
    *
    * @param request What to say

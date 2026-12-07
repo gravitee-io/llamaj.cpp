@@ -85,7 +85,7 @@ List<float[]> chunks = embedder.embedChunks(List.of(
 
 - Use `MEAN` pooling (the usual choice for late chunking); `CLS` and `LAST` are accepted and pool the first and the last token of each chunk.
 - The model's special tokens (BOS/CLS, EOS/SEP) wrap the whole document and belong to no chunk.
-- At most `LlamaEmbedder.MAX_CHUNKS` (64) chunks, and the whole document must fit in one ubatch (`min(nBatch, nUBatch)` tokens); an empty chunk is rejected.
+- At most `LlamaEmbedder.MAX_CHUNKS` (64) chunks, and the whole document must fit in one batch (`Options.nBatch` tokens, llama.cpp's default when unset); an empty chunk is rejected.
 - Needs the pool span staging API of llama.cpp (`LlamaExt.poolSpansAvailable()`).
 
 ## Options
@@ -94,7 +94,7 @@ List<float[]> chunks = embedder.embedChunks(List.of(
 | Field | Type | Default (`null`) | Notes |
 |-------|------|------------------|-------|
 | `nCtx` | `Integer` | `0` → model's trained context (`n_ctx_train`) | Context size in tokens. |
-| `nBatch` | `Integer` | llama.cpp default (`2048`) | Max tokens per decode; a single input exceeding this throws `LlamaException`. |
+| `nBatch` | `Integer` | llama.cpp default (`2048`) | Max tokens per decode, also the ubatch size; a single input exceeding this throws `LlamaException`. |
 | `nSeqMax` | `Integer` | llama.cpp default (`1`) | Sequences packed per decode in `embedAll`; higher = more parallelism, more KV memory. |
 | `pooling` | `PoolingType` | `CLS` for encoders, `LAST` for decoders | How token states collapse into one vector. |
 | `attention` | `AttentionType` | `NON_CAUSAL` for encoders, `CAUSAL` for decoders | Encoders attend bidirectionally; decoders are left-to-right. |

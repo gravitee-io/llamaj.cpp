@@ -32,9 +32,9 @@ import io.gravitee.llama.cpp.platform.PlatformResolver;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 /**
  * MTP "nextn" self-speculation, EAGLE3 layer-input extraction, pool spans (one pooled output per
@@ -233,7 +233,7 @@ public final class LlamaExt {
     DecisionOrder order
   ) {
     synchronized (DECISION_RUNS) {
-      DecisionRun run = DECISION_RUNS.computeIfAbsent(batchExt, b ->
+      DecisionRun run = DECISION_RUNS.computeIfAbsent(batchExt.address(), a ->
         new DecisionRun()
       );
       int span = run.tag(idx, order);
@@ -269,8 +269,15 @@ public final class LlamaExt {
     }
   }
 
-  private static final Map<MemorySegment, DecisionRun> DECISION_RUNS =
-    new WeakHashMap<>();
+  private static final int TRACKED_DECISION_BATCHES = 64;
+
+  private static final Map<Long, DecisionRun> DECISION_RUNS =
+    new LinkedHashMap<>(16, 0.75f, true) {
+      @Override
+      protected boolean removeEldestEntry(Map.Entry<Long, DecisionRun> eldest) {
+        return size() > TRACKED_DECISION_BATCHES;
+      }
+    };
 
   /**
    * Put entry {@code idx} of an extended batch in pool span {@code span} ({@code 0} = no span). A
