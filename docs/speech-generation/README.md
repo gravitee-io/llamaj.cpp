@@ -11,7 +11,7 @@ audio. `LlamaSpeaker` drives that loop: it owns its context and sampler, while t
 The underlying llama.cpp API is experimental: it may change between llama.cpp versions.
 
 ## Key types
-- `LlamaSpeaker` — `create(arena, model, mtmd, options)`, `speak(request)`, `speak(request, onAudio)` (streaming), `speak(request, delivery)`, `speak(request, delivery, onAudio)`, `sampleRate()`, `voices()`, `modelMaxFrames()`.
+- `LlamaSpeaker` — `create(arena, model, mtmd, options)`, `speak(request)`, `speak(request, onAudio)` (streaming), `speak(request, delivery, onAudio)` (`onAudio` may be `null`), `sampleRate()`, `voices()`, `modelMaxFrames()`.
 - `LlamaSpeaker.Request` — `of(text)`, `withVoice(name)` (a predefined voice), `withSpeakerReference(media)` (a clip to clone), `withLanguage(lang)`, `withMaxFrames(n)`.
 - `LlamaSpeaker.Speech` — `sampleRate()`, `pcm()` (mono float samples in `[-1, 1]`), `frames()`, `seconds()`, `wav()` (16-bit mono WAV bytes).
 - `LlamaSpeaker.Options` — `nCtx`, `nBatch`, `temperature`, `topK`, `topP`, `seed`.

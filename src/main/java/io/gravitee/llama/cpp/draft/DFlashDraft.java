@@ -122,16 +122,32 @@ public final class DFlashDraft {
       arena,
       "dflash.has_confidence_head"
     );
-    Kind loaded = switch (LlamaExt.dflashVariant(dflashModel)) {
+    int variant = LlamaExt.dflashVariant(dflashModel);
+    this.kind = switch (variant) {
+      case -1 -> kindFromMetadata(
+        selectorTopK,
+        lilicorrTopK,
+        anchor,
+        confidence
+      );
       case 0 -> Kind.DFLASH;
-      case 1 -> selectorTopK > 0 ? Kind.DFLASH2 : null;
+      case 1 -> {
+        if (selectorTopK <= 0) {
+          throw new LlamaException("DFlash2 draft without selector_top_k");
+        }
+        yield Kind.DFLASH2;
+      }
       case 2 -> Kind.DSPARK;
-      case 3 -> lilicorrTopK > 0 ? Kind.LILICORR : null;
-      default -> null;
+      case 3 -> {
+        if (lilicorrTopK <= 0) {
+          throw new LlamaException("LiliCorr draft without candidate_topk");
+        }
+        yield Kind.LILICORR;
+      }
+      default -> throw new LlamaException(
+        "unsupported DFlash variant: " + variant
+      );
     };
-    this.kind = loaded != null
-      ? loaded
-      : kindFromMetadata(selectorTopK, lilicorrTopK, anchor, confidence);
     this.candidates = switch (kind) {
       case DFLASH2 -> selectorTopK;
       case LILICORR -> lilicorrTopK;
