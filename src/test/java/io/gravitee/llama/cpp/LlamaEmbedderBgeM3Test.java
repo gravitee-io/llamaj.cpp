@@ -215,11 +215,35 @@ class LlamaEmbedderBgeM3Test extends LlamaCppTest {
         assertThat(emb).hasSize(mean.nEmbdOut())
       );
 
-      float[] alone = mean.embedChunks(List.of(chunks.get(1))).getFirst();
-      assertThat(
-        cosine(l2normalize(contextual.get(1).clone()), l2normalize(alone))
-      ).isBetween(0.5, 0.9999);
+      float[] first = l2normalize(
+        mean.embedChunks(List.of(chunks.get(0))).getFirst()
+      );
+      float[] second = l2normalize(
+        mean.embedChunks(List.of(chunks.get(1))).getFirst()
+      );
+      float[] contextualFirst = l2normalize(contextual.get(0).clone());
+      float[] contextualSecond = l2normalize(contextual.get(1).clone());
+      assertThat(cosine(contextualSecond, second)).isBetween(0.5, 0.9999);
+      assertThat(cosine(contextualFirst, first)).isGreaterThan(
+        cosine(contextualSecond, first)
+      );
+      assertThat(cosine(contextualSecond, second)).isGreaterThan(
+        cosine(contextualFirst, second)
+      );
     }
+  }
+
+  @Test
+  @Order(7)
+  void embedChunks_wraps_the_document_in_bos_and_eos() {
+    var document = embedder.document(List.of("Paris.", "France."));
+    int[] spans = document.spans();
+    int last = spans.length - 1;
+    assertThat(spans[0]).isZero();
+    assertThat(spans[1]).isEqualTo(1);
+    assertThat(spans[last - 1]).isEqualTo(2);
+    assertThat(spans[last]).isZero();
+    assertThat(document.tokens()[0]).isNotEqualTo(document.tokens()[last]);
   }
 
   @Test

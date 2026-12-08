@@ -280,43 +280,14 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
       );
     }
 
-    var ids = new ArrayList<Integer>();
-    var spans = new ArrayList<Integer>();
-    int[] specials;
-    try (Arena local = Arena.ofConfined()) {
-      specials = tokenize(local, "", true);
-    }
-    int prefix = specials.length > 0 &&
-      specials[0] == LlamaRuntime.llama_vocab_bos(vocab.segment)
-      ? 1
-      : 0;
-    for (int k = 0; k < prefix; k++) {
-      ids.add(specials[k]);
-      spans.add(0);
-    }
-    try (Arena local = Arena.ofConfined()) {
-      for (int c = 0; c < chunks.size(); c++) {
-        int[] tokens = tokenize(local, chunks.get(c), false);
-        if (tokens.length == 0) {
-          throw new IllegalArgumentException(
-            "chunk %d has no token".formatted(c)
-          );
-        }
-        for (int token : tokens) {
-          ids.add(token);
-          spans.add(c + 1);
-        }
-      }
-    }
-    for (int k = prefix; k < specials.length; k++) {
-      ids.add(specials[k]);
-      spans.add(0);
-    }
+    ChunkedDocument document = document(chunks);
+    int[] ids = document.tokens();
+    int[] spans = document.spans();
     int limit = context.nUBatch();
-    if (ids.size() > limit) {
+    if (ids.length > limit) {
       throw new LlamaException(
         "the document has %d tokens, a chunked pass reads at most nBatch=%d".formatted(
-          ids.size(),
+          ids.length,
           limit
         )
       );
@@ -329,15 +300,15 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
     }
     try (Arena local = Arena.ofConfined()) {
       var pos = local.allocate(JAVA_INT);
-      for (int k = 0; k < ids.size(); k++) {
-        int idx = llama_batch_ext_add_token(batch, 0, ids.get(k));
+      for (int k = 0; k < ids.length; k++) {
+        int idx = llama_batch_ext_add_token(batch, 0, ids[k]);
         if (idx < 0) {
           throw new LlamaException(
             "llama_batch_ext_add_token failed: %d".formatted(idx)
           );
         }
         pos.set(JAVA_INT, 0, k);
-        int span = spans.get(k);
+        int span = spans[k];
         if (
           !llama_batch_ext_set_pos(batch, idx, pos) ||
           !llama_batch_ext_set_output_embd(batch, idx, true) ||
@@ -374,6 +345,47 @@ public final class LlamaEmbedder implements Freeable, AutoCloseable {
         return emb;
       })
       .toList();
+  }
+
+  record ChunkedDocument(int[] tokens, int[] spans) {}
+
+  ChunkedDocument document(List<String> chunks) {
+    var ids = new ArrayList<Integer>();
+    var spans = new ArrayList<Integer>();
+    int[] specials;
+    try (Arena local = Arena.ofConfined()) {
+      specials = tokenize(local, "", true);
+    }
+    int prefix = specials.length > 0 &&
+      LlamaRuntime.llama_vocab_get_add_bos(vocab.segment)
+      ? 1
+      : 0;
+    for (int k = 0; k < prefix; k++) {
+      ids.add(specials[k]);
+      spans.add(0);
+    }
+    try (Arena local = Arena.ofConfined()) {
+      for (int c = 0; c < chunks.size(); c++) {
+        int[] tokens = tokenize(local, chunks.get(c), false);
+        if (tokens.length == 0) {
+          throw new IllegalArgumentException(
+            "chunk %d has no token".formatted(c)
+          );
+        }
+        for (int token : tokens) {
+          ids.add(token);
+          spans.add(c + 1);
+        }
+      }
+    }
+    for (int k = prefix; k < specials.length; k++) {
+      ids.add(specials[k]);
+      spans.add(0);
+    }
+    return new ChunkedDocument(
+      ids.stream().mapToInt(Integer::intValue).toArray(),
+      spans.stream().mapToInt(Integer::intValue).toArray()
+    );
   }
 
   private int[] tokenize(Arena local, String text, boolean addSpecial) {

@@ -168,4 +168,44 @@ class LlamaEmbedderQwen3Test extends LlamaCppTest {
       assertThat(emb).hasSize(embedder.nEmbdOut());
     }
   }
+
+  @Test
+  @Order(7)
+  void embedChunks_ends_the_document_with_eos_and_starts_with_the_first_chunk() {
+    var document = embedder.document(java.util.List.of("Paris.", "France."));
+    int[] spans = document.spans();
+    int last = spans.length - 1;
+    assertThat(spans[0]).isEqualTo(1);
+    assertThat(spans[last - 1]).isEqualTo(2);
+    assertThat(spans[last]).isZero();
+    assertThat(
+      java.util.Arrays.stream(spans)
+        .filter(s -> s == 0)
+        .count()
+    ).isEqualTo(1);
+  }
+
+  @Test
+  @Order(8)
+  void embedChunks_pools_each_chunk_on_its_own_tokens() {
+    var chunks = java.util.List.of(
+      "Paris is the capital of France.",
+      "It is known for the Eiffel Tower."
+    );
+    var contextual = embedder.embedChunks(chunks);
+    assertThat(contextual).hasSize(2);
+    float[] first = l2normalize(
+      embedder.embedChunks(java.util.List.of(chunks.get(0))).getFirst()
+    );
+    float[] second = l2normalize(
+      embedder.embedChunks(java.util.List.of(chunks.get(1))).getFirst()
+    );
+    float[] contextualFirst = l2normalize(contextual.get(0).clone());
+    float[] contextualSecond = l2normalize(contextual.get(1).clone());
+    assertThat(cosine(contextualFirst, first)).isGreaterThan(0.999);
+    assertThat(cosine(contextualSecond, second)).isLessThan(0.9999);
+    assertThat(cosine(contextualSecond, second)).isGreaterThan(
+      cosine(contextualFirst, second)
+    );
+  }
 }
