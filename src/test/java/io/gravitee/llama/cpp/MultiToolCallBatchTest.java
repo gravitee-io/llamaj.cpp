@@ -183,6 +183,70 @@ class MultiToolCallBatchTest extends LlamaCppTest {
     model.free();
   }
 
+  @Test
+  void batch_iterator_stays_active_after_the_first_tool_call() {
+    var modelParameters = new LlamaModelParams(arena);
+    Path absolutePath = getModelPath(
+      REASONING_MODEL_PATH,
+      REASONNING_MODEL_TO_DOWNLOAD
+    );
+
+    var model = new LlamaModel(arena, absolutePath, modelParameters);
+    track(model);
+    var contextParams = new LlamaContextParams(arena)
+      .nCtx(4096)
+      .nBatch(4096)
+      .nSeqMax(2);
+    var context = new LlamaContext(arena, model, contextParams);
+    track(context);
+    var vocab = new LlamaVocab(model);
+    var tokenizer = new LlamaTokenizer(vocab, context);
+    var sampler = new LlamaSampler(arena).seed(42);
+    track(sampler);
+
+    var prompt = getPrompt(
+      model,
+      arena,
+      buildMessages(
+        arena,
+        MULTI_TOOL_SYSTEM,
+        "What is the capital and population of France?"
+      ),
+      contextParams
+    );
+
+    var state = ConversationState.create(arena, context, tokenizer, sampler, 0)
+      .setReasoning("<think>", "</think>")
+      .setToolCall("<tool_call>", "</tool_call>")
+      .initialize(prompt);
+
+    var batchIterator = new BatchIterator(arena, context).addState(state);
+
+    int stepsAfterFirstToolCall = 0;
+    int activeStepsAfterFirstToolCall = 0;
+    while (batchIterator.hasNext()) {
+      batchIterator.next();
+      if (
+        state.getFinishReason() == FinishReason.TOOL_CALL && !state.isFinished()
+      ) {
+        stepsAfterFirstToolCall++;
+        if (batchIterator.hasActiveConversations()) {
+          activeStepsAfterFirstToolCall++;
+        }
+      }
+    }
+
+    assertThat(stepsAfterFirstToolCall).isGreaterThan(0);
+    assertThat(activeStepsAfterFirstToolCall).isEqualTo(
+      stepsAfterFirstToolCall
+    );
+
+    batchIterator.free();
+    context.free();
+    sampler.free();
+    model.free();
+  }
+
   @AfterAll
   public static void afterAll() {
     arena = null;

@@ -1155,13 +1155,17 @@ public final class BatchIterator
   /**
    * Checks if there are any active conversations being processed.
    *
+   * <p>A conversation is active until it has finished generating. A finish reason alone does not
+   * end it: {@link FinishReason#TOOL_CALL} is recorded when a tool call closes, while generation
+   * goes on.
+   *
    * @return true if there are active conversations, false otherwise
    */
   public boolean hasActiveConversations() {
     return seqIdToState
       .values()
       .stream()
-      .anyMatch(state -> state.getFinishReason() == null);
+      .anyMatch(state -> !state.isFinished());
   }
 
   /**
